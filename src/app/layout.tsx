@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { Fredoka, Plus_Jakarta_Sans } from 'next/font/google';
 import { AppShell } from '@/components/AppShell';
 import './globals.css';
 
-const fredoka = Fredoka({ subsets: ['latin'], weight: ['500', '600', '700'], variable: '--font-fredoka', display: 'swap' });
-const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700', '800'], variable: '--font-jakarta', display: 'swap' });
+// Fonts load from Google Fonts at runtime. next/font/google is avoided because its
+// build-time loader failed on Vercel with next@15.5.29 ("Cannot read properties of null").
+const FONTS_URL =
+  'https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap';
 
 export const metadata: Metadata = {
   title: 'UNO — Multiplayer Card Game',
@@ -22,7 +23,12 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${fredoka.variable} ${jakarta.variable}`} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="stylesheet" href={FONTS_URL} />
+      </head>
       <body className="antialiased selection:bg-yellow-400 selection:text-black">
         <AppShell>{children}</AppShell>
       </body>
