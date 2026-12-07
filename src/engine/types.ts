@@ -120,6 +120,56 @@ export interface QuizResult {
 
 export type NusantaraEvent = 'gempa' | 'banjir' | 'mudik' | 'pasarMalam' | 'kemarau';
 
+/**
+ * First dealer, picked by the players themselves: a row of face-down number cards
+ * is spread on the table, everyone taps one, they are flipped together and the
+ * highest card deals. Ties: only the tied players pick again from the rest.
+ */
+export interface DealerPickState {
+  /** 'pick' while contenders choose, 'reveal' while the picked cards are shown face up. */
+  stage: 'pick' | 'reveal';
+  /** The face-down spread (values hidden in online views until revealed). */
+  slots: Card[];
+  /** Slot taken by each player in the current draw round. */
+  picks: Record<string, number>;
+  /** Slots already used in earlier (tied) draw rounds. */
+  used: number[];
+  /** Players who must pick in this draw round (everyone, then only the tied ones). */
+  contenders: string[];
+  /** Earlier draw rounds (ties), for the reveal. */
+  history: { playerId: string; card: Card }[][];
+  /** Absolute time when picking (auto-pick) or the reveal (next step) ends. */
+  deadline: number;
+  /** Set on reveal when one card is highest; null while picking or on a tie. */
+  winnerId: string | null;
+  /** Deal animation length once the dealer is known (turn timers wait for it). */
+  startDelayMs: number;
+}
+
+/** Outcome of a Wild +4 challenge, kept so every player can see why it went that way. */
+export interface ChallengeResult {
+  /** State version at which it happened (UI de-duplication). */
+  key: number;
+  actorId: string;
+  challengerId: string;
+  /** true = the bluff was caught (the Wild +4 player draws). */
+  success: boolean;
+  /** Color that was active when the Wild +4 was played. */
+  previousColor: CardColor;
+  /** Cards of that color the Wild +4 player still held (shown as proof when caught). */
+  evidence: Card[];
+  penalizedId: string;
+  penalty: number;
+}
+
+/** A Nusantara event that is running (one full lap of turns). */
+export interface ActiveEvent {
+  event: NusantaraEvent;
+  /** Turns left before it ends, and its full length (one lap). */
+  turnsLeft: number;
+  turns: number;
+}
+
 /** "Draw the highest card" to pick the first dealer; one entry per draw round (ties redraw). */
 export interface DealerDraw {
   rounds: { playerId: string; card: Card }[][];
@@ -239,8 +289,12 @@ export interface GameState {
   startingPlayerIndex: number;
   /** Dealer seat; rotates one seat each round and continues into new matches. */
   dealerIndex: number;
-  /** Present on the round where the first dealer was picked (for the reveal animation). */
+  /** Result of the first-dealer draw (kept for the record; null on rotated rounds). */
   dealerDraw: DealerDraw | null;
+  /** First dealer being picked by the players: blocks everything else; nothing is dealt yet. */
+  dealerPick: DealerPickState | null;
+  /** Last Wild +4 challenge (explained to everyone). */
+  lastChallenge: ChallengeResult | null;
   /** Dealer quiz in progress: blocks all other actions until it ends. */
   quiz: QuizState | null;
   lastQuiz: QuizResult | null;
@@ -248,8 +302,12 @@ export interface GameState {
   turnDeadline: number | null;
   /** When play can begin (after the deal animation); turn timers never start earlier. */
   playStartsAt: number;
-  /** Kemarau event: turns left in which only the active color may be played. */
-  kemarauTurns: number;
+  /** Nusantara event running now (lasts one lap). */
+  activeEvent: ActiveEvent | null;
+  /** Turns until the next Nusantara event (one every 4 laps). */
+  eventCountdown: number;
+  /** Last Nusantara event of this round (the next one is always different). */
+  lastNusantara: NusantaraEvent | null;
   phase: Phase;
   pendingAction: PendingAction | null;
   roundResult: RoundResult | null;
@@ -275,6 +333,8 @@ export type GameAction =
   | { type: 'CALL_UNO'; playerId: string }
   | { type: 'CATCH_UNO'; playerId: string; targetId: string }
   | { type: 'QUIZ_ANSWER'; playerId: string; choice: number }
+  /** First-dealer pick: take one face-down card from the spread. */
+  | { type: 'PICK_DEALER_CARD'; playerId: string; slot: number }
   /** Issued by the authority (host tab or server) once a deadline has passed. */
   | { type: 'TIMEOUT'; playerId: string };
 
@@ -295,6 +355,11 @@ export type GameEffect =
   | { kind: 'roundWon'; winnerId: string; points: number; matchWon: boolean }
   | { kind: 'quiz'; dealerId: string; correct: boolean; delta: number; finished: boolean }
   | { kind: 'event'; event: NusantaraEvent }
+  | { kind: 'eventEnded'; event: NusantaraEvent }
+  | { kind: 'pick'; playerId: string }
+  | { kind: 'dealerReveal'; tie: boolean; winnerId: string | null }
+  | { kind: 'dealt' }
+  | { kind: 'challenge'; result: ChallengeResult }
   | { kind: 'eliminated'; playerId: string; points: number }
   | { kind: 'timeout'; playerId: string };
 

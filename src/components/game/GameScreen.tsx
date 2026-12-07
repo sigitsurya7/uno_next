@@ -14,7 +14,10 @@ import { CenterTable } from './CenterTable';
 import { GameModals } from './GameModals';
 import { LocalPlayerBar } from './LocalPlayerBar';
 import { TopHud } from './TopHud';
-import { DealerReveal } from './DealerReveal';
+import { DealerPickPanel } from './DealerPickPanel';
+import { ChallengeResultPanel } from './ChallengeResultPanel';
+import { TurnCue } from './TurnCue';
+import { EventStrip } from './EventStrip';
 import { QuizPanel } from '../quiz/QuizPanel';
 
 /**
@@ -25,6 +28,7 @@ export function GameScreen() {
   const t = useT();
   const nav = useNav();
   const hasGame = useStore(gameStore, s => s.state !== null);
+  const tableEvent = useStore(gameStore, s => s.state?.activeEvent?.event ?? '');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => { if (!hasGame) nav('/'); }, [hasGame, nav]);
@@ -37,17 +41,21 @@ export function GameScreen() {
   };
 
   return (
-    <div className="table-stage flex-1 flex flex-col justify-between min-h-screen w-full relative overflow-hidden" data-testid="game-table">
+    <div className="table-stage flex-1 flex flex-col justify-between min-h-screen w-full relative overflow-hidden" data-testid="game-table" data-event={tableEvent || undefined}>
       <div className="table-oval-rail" />
       <TopHud onSettings={() => { audio.play('click'); setSettingsOpen(true); }} onLeave={() => void leave()} />
-      <div className="relative flex-1 w-full">
+      {/* Phones: leave room for the one-line event log under the header. */}
+      <div className="relative flex-1 w-full mt-6 md:mt-0">
         <SeatsLayer />
         <CenterTable />
+        <EventStrip />
       </div>
       <LocalPlayerBar />
       <GameModals onMenu={() => void leave()} />
       <QuizPanel />
-      <DealerReveal />
+      <DealerPickPanel />
+      <ChallengeResultPanel />
+      <TurnCue />
       {settingsOpen && (
         <Modal onClose={() => setSettingsOpen(false)} labelledBy="ingame-settings">
           <div className="flex items-center justify-between mb-3">

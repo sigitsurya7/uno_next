@@ -98,7 +98,7 @@ export function MatchSetupScreen({ mode }: { mode: 'bots' | 'create' }) {
           <div className="rounded-2xl border border-red-400/30 bg-red-950/30 p-3.5 space-y-2" data-testid="extreme-rules">
             <div className="text-xs font-bold uppercase tracking-wider text-red-200">{t('modeRulesTitle')}</div>
             {([
-              ['turnTimer', t('mr_timer', { s: (rules.turnTimerMs ?? 0) / 1000, n: rules.timeoutDraw })],
+              ['turnTimer', t('mr_timer', { s: (rules.turnTimerMs ?? 0) / 1000, b: (rules.turnTimerBotsMs ?? rules.turnTimerMs ?? 0) / 1000, n: rules.timeoutDraw })],
               ['bigUnoCatch', t('mr_uno', { n: rules.unoCatch })],
               ['losersPay', `${t('mr_losers')} (${Math.round(rules.losersPayRate * 100)}%)`],
               ['lastCardNumber', t('mr_last')],

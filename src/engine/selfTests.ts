@@ -443,10 +443,11 @@ export function runEngineSelfTests(): SelfTestResult[] {
   });
 
   test('Nusantara events: Gempa passes hands on, Banjir +2 each, Kemarau limits plays to the active color', () => {
-    const always = (pick: number) => { let i = 0; return () => (i++ === 1 ? pick : 0); };
+    const always = (pick: number) => () => pick;
     const base = () => {
       const s = scenario(3, { hands: { 0: [num('a', 'red', 1), num('a2', 'red', 3)], 1: [num('b', 'blue', 2), num('b2', 'blue', 4)], 2: [num('c', 'green', 3), num('c2', 'red', 7)] } });
       s.config.events = true;
+      s.eventCountdown = 1; // due on the next turn
       return s;
     };
     const g = applyAction(base(), { type: 'PLAY_CARD', playerId: 'p0', cardId: 'a' }, { rand: always(0) });
@@ -455,9 +456,103 @@ export function runEngineSelfTests(): SelfTestResult[] {
     const b = applyAction(base(), { type: 'PLAY_CARD', playerId: 'p0', cardId: 'a' }, { rand: always(0.25) });
     if (!b.ok || b.state.lastEvent?.event !== 'banjir' || b.state.players[1].hand.length !== 4) return 'banjir';
     const k = applyAction(base(), { type: 'PLAY_CARD', playerId: 'p0', cardId: 'a' }, { rand: always(0.85) });
-    if (!k.ok || k.state.lastEvent?.event !== 'kemarau' || k.state.kemarauTurns !== 3) return 'kemarau';
+    if (!k.ok || k.state.lastEvent?.event !== 'kemarau' || k.state.activeEvent?.event !== 'kemarau' || k.state.activeEvent.turnsLeft !== 3) return 'kemarau';
     const blue2 = applyAction({ ...k.state, config: { ...k.state.config, events: false } }, { type: 'PLAY_CARD', playerId: 'p1', cardId: 'b' });
     return !blue2.ok && blue2.error === 'errNoMatch' ? true : 'kemarau allowed a number match';
+  });
+
+  test('Nusantara events: one every 4 laps, each stays on for one lap, never twice in a row', () => {
+    const s = scenario(3, { hands: { 0: Array.from({ length: 30 }, (_, i) => num(`x${i}`, 'red', 5)), 1: Array.from({ length: 30 }, (_, i) => num(`y${i}`, 'red', 5)), 2: Array.from({ length: 30 }, (_, i) => num(`z${i}`, 'red', 5)) } });
+    s.config.events = true;
+    s.eventCountdown = 4 * 3;
+    let st = s;
+    const startedAt: number[] = [];
+    const kinds: string[] = [];
+    for (let turn = 1; turn <= 36; turn++) {
+      const actor = st.players[st.currentPlayerIndex];
+      const card = actor.hand.find(c => c.color === st.activeColor || c.value === 5) ?? actor.hand[0];
+      const r = applyAction(st, { type: 'PLAY_CARD', playerId: actor.id, cardId: card.id }, { rand: seededRandom(turn) });
+      if (!r.ok) return `turn ${turn}: ${r.error}`;
+      if (r.effects.some(e => e.kind === 'event')) { startedAt.push(turn); kinds.push(r.state.activeEvent!.event); }
+      st = r.state;
+      // Keep everyone's hand red 5s so play never stalls (events may reshuffle hands).
+      st.activeColor = 'red';
+      for (const p of st.players) p.hand = p.hand.map(c => ({ ...c, color: 'red' as const, type: 'number' as const, value: 5 }));
+    }
+    // Lap = 3 turns: first event after 4 laps (turn 12), active for 1 lap, next 4 laps after it started.
+    if (startedAt[0] !== 12) return `first event at turn ${startedAt[0]}`;
+    if (startedAt[1] !== 24 || startedAt[2] !== 36) return `events at ${startedAt.join(',')}`;
+    if (kinds[0] === kinds[1] || kinds[1] === kinds[2]) return 'same event twice in a row';
+    return true;
+  });
+
+  test('Dealer pick: players choose face-down cards, highest deals, ties re-pick, no quiz that round', () => {
+    const seeds = mkPlayers(3);
+    const T = Date.now() + 1e7; // well past every deadline set during the test
+    const { state } = createRound(seeds, { quiz: true }, { rand: seededRandom(3), now: 0, pickDealer: true });
+    const pick = state.dealerPick;
+    if (!pick || pick.slots.length !== 7 || state.players.some(p => p.hand.length)) return 'no pick spread';
+    if (applyAction(state, { type: 'DRAW_CARD', playerId: 'p0' }, { now: 1 }).ok) return 'play allowed during pick';
+    // Force a tie between p0 and p1 on the first pick, p2 lower.
+    pick.slots = pick.slots.map((c, i) => ({ ...c, value: [9, 9, 2, 5, 1, 0, 3][i] }));
+    let st = state;
+    st = run(st, { type: 'PICK_DEALER_CARD', playerId: 'p0', slot: 0 });
+    if (applyAction(st, { type: 'PICK_DEALER_CARD', playerId: 'p1', slot: 0 }, { now: 2 }).ok) return 'slot taken twice';
+    st = run(st, { type: 'PICK_DEALER_CARD', playerId: 'p1', slot: 1 });
+    st = run(st, { type: 'PICK_DEALER_CARD', playerId: 'p2', slot: 2 });
+    if (st.dealerPick?.stage !== 'reveal' || st.dealerPick.winnerId !== null) return 'tie not revealed';
+    const early = applyAction(st, { type: 'TIMEOUT', playerId: 'p0' }, { now: 10 });
+    if (early.ok) return 'reveal skipped early';
+    const again = applyAction(st, { type: 'TIMEOUT', playerId: 'p0' }, { now: T, rand: seededRandom(4) });
+    if (!again.ok || again.state.dealerPick?.stage !== 'pick' || again.state.dealerPick.contenders.join() !== 'p0,p1') return 'tie re-pick';
+    st = again.state;
+    st.dealerPick!.slots[3] = { ...st.dealerPick!.slots[3], value: 8 };
+    st.dealerPick!.slots[4] = { ...st.dealerPick!.slots[4], value: 1 };
+    if (applyAction(st, { type: 'PICK_DEALER_CARD', playerId: 'p2', slot: 3 }, { now: T }).ok) return 'non-tied player re-picked';
+    st = run(st, { type: 'PICK_DEALER_CARD', playerId: 'p1', slot: 3 });
+    // p0 runs out of time: a random free slot is picked for them.
+    const auto = applyAction(st, { type: 'TIMEOUT', playerId: 'p0' }, { now: T + 1e7, rand: () => 0 });
+    if (!auto.ok || auto.state.dealerPick?.stage !== 'reveal') return 'auto pick';
+    st = auto.state;
+    const winner = st.dealerPick!.winnerId;
+    const dealt = applyAction(st, { type: 'TIMEOUT', playerId: 'p0' }, { now: T + 2e7, rand: seededRandom(9) });
+    if (!dealt.ok || dealt.state.dealerPick !== null) return 'not dealt';
+    const d = dealt.state;
+    if (!winner || d.players[d.dealerIndex].id !== winner) return 'wrong dealer';
+    if (d.quiz !== null) return 'quiz in the dealer-pick round';
+    if (d.players.some(p => p.hand.length < 7)) return 'hands not dealt';
+    if (d.currentPlayerIndex !== (d.dealerIndex + 1) % 3 && d.discardPile[0].type === 'number') return 'starter not left of dealer';
+    if (!dealt.effects.some(e => e.kind === 'dealt')) return 'no dealt effect';
+    // The next round rotates the dealer and brings the quiz back.
+    const fin = { ...d, phase: 'round_over' as const };
+    const next = createNextRound(fin, { rand: seededRandom(5) }).state;
+    return next.dealerIndex === (d.dealerIndex + 1) % 3 && next.quiz !== null ? true : 'quiz not back in round 2';
+  });
+
+  test('Challenge result is kept for everyone: proof cards when caught, penalty when wrong', () => {
+    const caught = scenario(3, { hands: { 0: [{ id: 'w4', color: 'wild', type: 'wild4', value: null }, num('r1', 'red', 1), num('g1', 'green', 2)] } });
+    let st = run(caught, { type: 'PLAY_CARD', playerId: 'p0', cardId: 'w4' });
+    st = run(st, { type: 'CHOOSE_COLOR', playerId: 'p0', color: 'blue' });
+    const prevColor = (st.pendingAction as { previousColor: string }).previousColor;
+    st = run(st, { type: 'RESOLVE_CHALLENGE', playerId: 'p1', challenge: true });
+    const c = st.lastChallenge;
+    if (!c || !c.success || c.penalizedId !== 'p0' || c.penalty !== 4) return `caught ${JSON.stringify(c)}`;
+    if (!c.evidence.length || c.evidence.some(e => e.color !== prevColor)) return 'evidence';
+    const honest = scenario(3, { hands: { 0: [{ id: 'w4', color: 'wild', type: 'wild4', value: null }, num('g1', 'green', 2)] } });
+    honest.activeColor = 'red';
+    let h = run(honest, { type: 'PLAY_CARD', playerId: 'p0', cardId: 'w4' });
+    h = run(h, { type: 'CHOOSE_COLOR', playerId: 'p0', color: 'blue' });
+    h = run(h, { type: 'RESOLVE_CHALLENGE', playerId: 'p1', challenge: true });
+    const f = h.lastChallenge;
+    return f && !f.success && f.penalizedId === 'p1' && f.penalty === 6 && f.evidence.length === 0 ? true : `failed ${JSON.stringify(f)}`;
+  });
+
+  test('Turn timer: grace after animations, longer clock when one human plays bots', () => {
+    const vsBots = createRound(mkPlayers(4).map((p, i) => ({ ...p, isBot: i > 0 })), { intensity: 'superExtreme', quiz: false }, { rand: seededRandom(1), dealerIndex: 0, now: 0, startDelayMs: 1000 }).state;
+    const vsHumans = createRound(mkPlayers(4).map(p => ({ ...p, isBot: false })), { intensity: 'superExtreme', quiz: false }, { rand: seededRandom(1), dealerIndex: 0, now: 0, startDelayMs: 1000 }).state;
+    if (vsBots.turnDeadline !== 1000 + 12_000 + 1200) return `vs bots ${vsBots.turnDeadline}`;
+    if (vsHumans.turnDeadline !== 1000 + 8_000 + 1200) return `vs humans ${vsHumans.turnDeadline}`;
+    return true;
   });
 
   test('Bot simulation: 1000 full rounds (2-10 players, all modes, stacking on/off) conserve cards, never rejected, terminate', () => {

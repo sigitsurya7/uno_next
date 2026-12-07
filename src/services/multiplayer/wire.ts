@@ -74,6 +74,16 @@ export function redactGame(game: GameState, viewerId: string): WireGame {
       if (hideCounts && p.hand.length > 1) return { ...p, hand: [], countHidden: true };
       return { ...p, hand: p.hand.map((_, i) => hidden(p.id, i)) };
     }),
+    // First-dealer pick: face-down cards stay secret until they are flipped together.
+    dealerPick: game.dealerPick
+      ? {
+          ...game.dealerPick,
+          slots: game.dealerPick.slots.map((c, i) => {
+            const shown = game.dealerPick!.stage === 'reveal' && Object.values(game.dealerPick!.picks).includes(i);
+            return shown ? c : { id: c.id, color: 'wild' as const, type: 'number' as const, value: null };
+          })
+        }
+      : null,
     // Nobody (not even the dealer) receives the quiz answer key.
     quiz: game.quiz ? { ...game.quiz, question: { ...game.quiz.question, answer: -1 } } : null,
     // A pending drawn-card decision names a card id that only its owner should see.

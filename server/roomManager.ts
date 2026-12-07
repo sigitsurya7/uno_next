@@ -9,7 +9,7 @@
  * Transport-agnostic (no `ws` import) so it can be unit-tested with fake sockets.
  */
 import {
-  actingPlayerId, applyAction, createNextRound, createRound, currentDeadline, decideBotMove, normalizeConfig,
+  actingPlayerId, applyAction, botThinkMs, createNextRound, createRound, currentDeadline, decideBotMove, nextBotActor, normalizeConfig,
   type GameAction, type GameConfig, type GameEffect, type GameState, type RandomFn
 } from '../src/engine/index';
 import { BOT_NAMES } from '../src/constants/bots';
@@ -28,6 +28,8 @@ export interface RoomManagerOptions {
   maxRooms?: number;
   /** A waiting-room player who drops is kept this long so a page reload does not kick them. */
   waitingGraceMs?: number;
+  /** Players pick the first dealer from face-down cards (default). Off = automatic draw (tests). */
+  pickDealer?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -45,12 +47,9 @@ interface Room {
   emptySince: number | null;
 }
 
-/** Client animation time before timers start (dealer reveal + deal). */
-const START_DELAY_FIRST = 7000;
-const START_DELAY_NEXT = 4200;
-/** The quiz starts after the dealer reveal and runs during the deal. */
-const QUIZ_DELAY_FIRST = 2800;
-const QUIZ_DELAY_NEXT = 300;
+/** Client deal animation before turn timers start; the quiz runs during the deal. */
+const START_DELAY = 4200;
+const QUIZ_DELAY = 300;
 
 interface Identity { secret: string; name: string; avatar: string; roomCode: string | null }
 
@@ -66,7 +65,9 @@ export class RoomManager {
   private seq = 0;
   private readonly now: () => number;
   private readonly rand: RandomFn;
-  private readonly botDelay: [number, number];
+  /** Fixed bot delay (tests); by default bots are paced by botThinkMs. */
+  private readonly botDelay: [number, number] | null;
+  private readonly pickDealer: boolean;
   private readonly emptyRoomTtl: number;
   private readonly maxRooms: number;
   private readonly waitingGraceMs: number;
@@ -75,7 +76,8 @@ export class RoomManager {
   constructor(opts: RoomManagerOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.rand = opts.rand ?? Math.random;
-    this.botDelay = opts.botDelay ?? [900, 1400];
+    this.botDelay = opts.botDelay ?? null;
+    this.pickDealer = opts.pickDealer ?? true;
     this.emptyRoomTtl = opts.emptyRoomTtl ?? 10 * 60_000;
     this.maxRooms = opts.maxRooms ?? 500;
     this.waitingGraceMs = opts.waitingGraceMs ?? 20_000;
@@ -354,11 +356,11 @@ export class RoomManager {
     const l = room.lobby;
     if (l.players.length < 2) return conn.send({ t: 'error', nonce, error: 'needTwoPlayers' });
     if (!l.players.every(p => p.isBot || p.ready || p.id === l.hostId)) return conn.send({ t: 'error', nonce, error: 'allMustBeReady' });
-    // First match of the room: the first dealer is picked by drawing the highest card.
+    // First match of the room: the players pick the first dealer from face-down cards.
     const { state, effects } = createRound(
       l.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, isBot: p.isBot, score: 0 })),
       l.config,
-      { rand: this.rand, now: this.now(), startDelayMs: START_DELAY_FIRST, quizDelayMs: QUIZ_DELAY_FIRST }
+      { rand: this.rand, now: this.now(), startDelayMs: START_DELAY, quizDelayMs: QUIZ_DELAY, pickDealer: this.pickDealer }
     );
     l.status = 'playing';
     this.commit(room, state, effects);
@@ -381,7 +383,7 @@ export class RoomManager {
     this.hostOnly(pid, room => {
       const g = room.lobby.game;
       if (!g || (g.phase !== 'round_over' && g.phase !== 'match_over')) return;
-      const { state, effects } = createNextRound(g, { newMatch: newMatch || g.phase === 'match_over', rand: this.rand, now: this.now(), startDelayMs: START_DELAY_NEXT, quizDelayMs: QUIZ_DELAY_NEXT });
+      const { state, effects } = createNextRound(g, { newMatch: newMatch || g.phase === 'match_over', rand: this.rand, now: this.now(), startDelayMs: START_DELAY, quizDelayMs: QUIZ_DELAY });
       this.commit(room, state, effects);
     });
   }
@@ -458,12 +460,16 @@ export class RoomManager {
         if (res.ok) this.commit(room, res.state, res.effects);
       }, Math.max(0, deadline - this.now()) + 60);
     }
-    const p = g.players.find(x => x.id === actor);
-    if (!p || !(p.isBot || !p.connected)) return;
-    const [min, max] = this.botDelay;
-    // Bots wait for the deal animation and think a bit over quiz questions.
-    const extra = g.quiz ? Math.max(0, g.quiz.deadline - this.now() - this.quizWindow(g)) + max : 0;
-    room.botTimer = setTimeout(() => this.runBot(room, actor, version), min + this.rand() * (max - min) + extra);
+    const bot = nextBotActor(g, id => { const p = g.players.find(x => x.id === id); return !!p && (p.isBot || !p.connected); });
+    if (!bot) return;
+    // Bots wait for the deal animation (quiz) and are paced so humans can follow the table.
+    const extra = g.quiz
+      ? Math.max(0, g.quiz.deadline - this.now() - this.quizWindow(g))
+      : Math.max(0, (g.playStartsAt ?? 0) - this.now());
+    const think = this.botDelay
+      ? this.botDelay[0] + this.rand() * (this.botDelay[1] - this.botDelay[0])
+      : botThinkMs(g, bot, this.rand);
+    room.botTimer = setTimeout(() => this.runBot(room, bot, version), think + extra);
   }
 
   /** Length of one quiz question window for this mode (used to time bot answers). */

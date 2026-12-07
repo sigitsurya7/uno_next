@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { playableCardIds, sortHand, stackCompanionIds, type Card } from '@/engine';
 import { profileStore, settingsStore } from '@/store/appStores';
 import { useStore } from '@/store/createStore';
@@ -132,11 +132,38 @@ export function LocalHand() {
   }, [myId]);
 
   const busyOrDealing = visual.dealing || visual.busy;
+
+  // Fit the whole hand on screen by tightening the overlap as it grows; only
+  // past ~60% overlap does the row scroll sideways.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [overlap, setOverlap] = useState<number | null>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const fit = () => {
+      const cardW = parseFloat(getComputedStyle(row).getPropertyValue('--card-w')) || 62;
+      const base = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hand-overlap')) || -20;
+      const n = cards.length;
+      const room = row.clientWidth - 32;
+      if (n < 2 || room <= 0) { setOverlap(null); return; }
+      const needed = (room - cardW) / (n - 1) - cardW; // margin that makes n cards fit exactly
+      // Few cards: a small gap; many: overlap down to 55% (about 30 px of each card stays tappable).
+      setOverlap(Math.max(-cardW * 0.55, Math.min(needed >= 6 ? 6 : base, Math.floor(needed))));
+      setFits(needed >= -cardW * 0.55);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [cards.length]);
+
   return (
     <div
+      ref={rowRef}
       data-anchor="local-hand"
       data-testid="local-hand"
-      className="hand-scroll flex items-end justify-start sm:justify-center overflow-x-auto pt-8 pb-1.5 px-4 max-w-6xl mx-auto min-h-[130px]"
+      className={`hand-scroll flex items-end ${fits ? 'justify-center' : 'justify-start'} overflow-x-auto pt-8 pb-1.5 px-4 max-w-6xl mx-auto min-h-[130px]`}
+      style={overlap !== null ? { ['--hand-overlap' as string]: `${overlap}px` } : undefined}
     >
       {cards.map((c, i) => {
         const order = selection.indexOf(c.id) + 1;

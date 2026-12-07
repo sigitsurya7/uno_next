@@ -1,6 +1,7 @@
 import { COLORS, createDeck, shuffle, type RandomFn } from '../cards/deck';
 import {
-  DEFAULT_EXTREME, INTENSITY, canPlayCard, failedChallengePenalty, isStackGroup, penaltyOf, rulesOf, violatesLastCard, wild4WasIllegal
+  CHALLENGE_PANEL_MS, DEALER_PICK_MS, DEALER_REVEAL_MS, DEFAULT_EXTREME, EVENT_EVERY_LAPS, INTENSITY, TURN_GRACE_MS,
+  canPlayCard, failedChallengePenalty, isStackGroup, penaltyOf, rulesOf, turnTimerFor, violatesLastCard, wild4WasIllegal
 } from '../rules/rules';
 import { handPoints, isMatchWon, roundScore } from '../scoring/scoring';
 import { actingPlayerId, activeCount, nextIndex } from '../turns/turns';
@@ -16,6 +17,7 @@ import type {
   GameEffect,
   GameState,
   DealerDraw,
+  DealerPickState,
   NusantaraEvent,
   PlayerSeed,
   PlayerState
@@ -114,8 +116,14 @@ export interface CreateRoundOptions {
   now?: number;
   /** Time before play (and turn timers) can start: dealer reveal + deal animation. */
   startDelayMs?: number;
-  /** Time before the first quiz question starts counting (dealer reveal only; the quiz runs during the deal). */
+  /** Time before the first quiz question starts counting (the quiz runs during the deal). */
   quizDelayMs?: number;
+  /**
+   * First round of a session with no dealer given: let the players pick the dealer
+   * from a face-down spread (nothing is dealt and there is no quiz that round).
+   * Without it, the first dealer is drawn automatically (tests, legacy callers).
+   */
+  pickDealer?: boolean;
 }
 
 /** "Draw the highest card": everyone shows a number card; ties among the highest draw again. */
@@ -149,7 +157,6 @@ export function createRound(
   const config = normalizeConfig(configInput);
   const table = INTENSITY[config.intensity];
   const deck = createDeck(config.deckVariant, rand, { copies: table.decks, draw2Value: table.draw2, wild4Value: table.wild4 });
-  const effects: GameEffect[] = [];
 
   const players: PlayerState[] = seeds.map(p => ({
     id: p.id,
@@ -164,20 +171,89 @@ export function createRound(
     eliminatedPoints: 0
   }));
   const now = opts.now ?? Date.now();
-  const delay = opts.startDelayMs ?? 0;
-  const rules = rulesOf(config);
 
-  // Dealer: given (rotation), or picked by drawing the highest card (first round).
-  let dealerDraw: DealerDraw | null = null;
-  let dealerIndex: number;
-  if (opts.dealerIndex === undefined) {
-    dealerDraw = pickFirstDealer(players.map(p => p.id), rand);
-    dealerIndex = players.findIndex(p => p.id === dealerDraw!.dealerId);
-  } else {
-    dealerIndex = ((opts.dealerIndex % players.length) + players.length) % players.length;
+  const state: GameState = {
+    matchId: opts.matchId ?? `m_${Date.now().toString(36)}_${Math.floor(rand() * 1e6).toString(36)}`,
+    version: 0,
+    roundNumber: opts.roundNumber ?? 1,
+    config,
+    players,
+    drawPile: deck,
+    discardPile: [],
+    activeColor: null,
+    direction: 1,
+    currentPlayerIndex: 0,
+    startingPlayerIndex: 0,
+    phase: 'playing',
+    pendingAction: null,
+    roundResult: null,
+    lastEvent: null,
+    unoVulnerableId: null,
+    dealerIndex: 0,
+    dealerDraw: null,
+    dealerPick: null,
+    lastChallenge: null,
+    quiz: null,
+    lastQuiz: null,
+    turnDeadline: null,
+    playStartsAt: now,
+    activeEvent: null,
+    eventCountdown: 0,
+    lastNusantara: null
+  };
+
+  if (opts.dealerIndex === undefined && opts.pickDealer) {
+    // The players pick the first dealer themselves; the deal follows the reveal.
+    state.dealerPick = newDealerPick(players.map(p => p.id), players.length + 4, rand, now, opts.startDelayMs ?? 0);
+    return { state, effects: [] };
   }
 
-  // Deal 7 cards each, round-robin.
+  if (opts.dealerIndex === undefined) {
+    state.dealerDraw = pickFirstDealer(players.map(p => p.id), rand);
+    state.dealerIndex = players.findIndex(p => p.id === state.dealerDraw!.dealerId);
+  } else {
+    state.dealerIndex = ((opts.dealerIndex % players.length) + players.length) % players.length;
+  }
+  const effects = dealRound(state, rand, now, opts.startDelayMs ?? 0, config.quiz ? opts.quizDelayMs ?? 0 : null);
+  return { state, effects };
+}
+
+/** Face-down spread for the first-dealer pick. */
+function newDealerPick(ids: string[], size: number, rand: RandomFn, now: number, startDelayMs: number): DealerPickState {
+  return {
+    stage: 'pick',
+    slots: makePickSlots(size, rand, 0),
+    picks: {},
+    used: [],
+    contenders: ids,
+    history: [],
+    deadline: now + DEALER_PICK_MS,
+    winnerId: null,
+    startDelayMs
+  };
+}
+
+function makePickSlots(size: number, rand: RandomFn, offset: number): Card[] {
+  return Array.from({ length: size }, (_, i) => ({
+    id: `pick_${offset + i}`,
+    color: COLORS[Math.floor(rand() * 4)],
+    type: 'number' as const,
+    value: Math.floor(rand() * 10)
+  }));
+}
+
+/**
+ * Deals 7 cards each from the dealer's left, flips the first discard and starts
+ * the round. `quizDelayMs` null = no dealer quiz this round.
+ */
+function dealRound(state: GameState, rand: RandomFn, now: number, startDelayMs: number, quizDelayMs: number | null): GameEffect[] {
+  const effects: GameEffect[] = [];
+  const players = state.players;
+  const deck = state.drawPile;
+  const rules = rulesOf(state.config);
+  const table = INTENSITY[state.config.intensity];
+  const dealerIndex = state.dealerIndex;
+
   for (let c = 0; c < 7; c++) {
     for (const p of players) p.hand.push(deck.pop() as Card);
   }
@@ -193,33 +269,18 @@ export function createRound(
 
   // The player to the dealer's left starts.
   const start = (dealerIndex + 1) % players.length;
-  const state: GameState = {
-    matchId: opts.matchId ?? `m_${Date.now().toString(36)}_${Math.floor(rand() * 1e6).toString(36)}`,
-    version: 0,
-    roundNumber: opts.roundNumber ?? 1,
-    config,
-    players,
-    drawPile: deck,
-    discardPile: [first],
-    activeColor: first.color === 'wild' ? null : first.color,
-    direction: 1,
-    currentPlayerIndex: start,
-    startingPlayerIndex: start,
-    phase: 'playing',
-    pendingAction: null,
-    roundResult: null,
-    lastEvent: first.color === 'wild' ? null : { key: 'evGameStart', color: first.color },
-    unoVulnerableId: null,
-    dealerIndex,
-    dealerDraw,
-    quiz: config.quiz
-      ? { dealerId: players[dealerIndex].id, step: 0, question: makeQuestion(rules.quizDifficulty, rand), deadline: now + (opts.quizDelayMs ?? 0) + rules.quizTimerMs }
-      : null,
-    lastQuiz: null,
-    turnDeadline: null,
-    playStartsAt: now + delay,
-    kemarauTurns: 0
-  };
+  state.discardPile = [first];
+  state.activeColor = first.color === 'wild' ? null : first.color;
+  state.currentPlayerIndex = start;
+  state.startingPlayerIndex = start;
+  state.phase = 'playing';
+  state.pendingAction = null;
+  state.lastEvent = first.color === 'wild' ? null : { key: 'evGameStart', color: first.color };
+  state.playStartsAt = now + startDelayMs;
+  state.eventCountdown = EVENT_EVERY_LAPS * players.length;
+  state.quiz = quizDelayMs !== null
+    ? { dealerId: players[dealerIndex].id, step: 0, question: makeQuestion(rules.quizDifficulty, rand), deadline: now + quizDelayMs + rules.quizTimerMs }
+    : null;
 
   const starter = players[start];
   if (first.type === 'wild') {
@@ -244,9 +305,79 @@ export function createRound(
     state.currentPlayerIndex = nextIndex(state, start, 1);
     state.lastEvent = { key: 'evDraw2', actor: null, target: starter.name, count: table.draw2 };
   }
-  if (!state.quiz && rules.turnTimerMs) state.turnDeadline = now + delay + rules.turnTimerMs;
+  const timer = turnTimerFor(state);
+  state.turnDeadline = !state.quiz && timer ? state.playStartsAt + timer + TURN_GRACE_MS : null;
+  return effects;
+}
 
-  return { state, effects };
+/* ------------------------------------------------------------------------- */
+/* First-dealer pick                                                         */
+/* ------------------------------------------------------------------------- */
+
+function pickDealerCard(state: GameState, playerId: string, slot: number): EngineResult {
+  const pick = state.dealerPick;
+  if (!pick || pick.stage !== 'pick') return fail('errCannotPlay');
+  if (!pick.contenders.includes(playerId) || pick.picks[playerId] !== undefined) return fail('errNotTurn');
+  if (!Number.isInteger(slot) || slot < 0 || slot >= pick.slots.length) return fail('errInvalidTarget');
+  if (pick.used.includes(slot) || Object.values(pick.picks).includes(slot)) return fail('errInvalidTarget');
+  pick.picks[playerId] = slot;
+  const effects: GameEffect[] = [{ kind: 'pick', playerId }];
+  maybeRevealPick(state, effects);
+  return { ok: true, state, effects };
+}
+
+/** Once every contender has a card, flip them all and find the highest. */
+function maybeRevealPick(state: GameState, effects: GameEffect[], now?: number): void {
+  const pick = state.dealerPick as DealerPickState;
+  if (pick.contenders.some(id => pick.picks[id] === undefined)) return;
+  const values = pick.contenders.map(id => pick.slots[pick.picks[id]].value ?? 0);
+  const top = Math.max(...values);
+  const best = pick.contenders.filter((_, i) => values[i] === top);
+  pick.stage = 'reveal';
+  pick.winnerId = best.length === 1 ? best[0] : null;
+  pick.deadline = (now ?? Date.now()) + DEALER_REVEAL_MS;
+  effects.push({ kind: 'dealerReveal', tie: best.length > 1, winnerId: pick.winnerId });
+}
+
+/** Picks a random free slot for everyone who let the clock run out. */
+function autoPick(state: GameState, rand: RandomFn): void {
+  const pick = state.dealerPick as DealerPickState;
+  for (const id of pick.contenders) {
+    if (pick.picks[id] !== undefined) continue;
+    const taken = new Set([...pick.used, ...Object.values(pick.picks)]);
+    const free = pick.slots.map((_, i) => i).filter(i => !taken.has(i));
+    pick.picks[id] = free[Math.floor(rand() * free.length)];
+  }
+}
+
+/** After the reveal: either the tied players pick again, or the dealer deals. */
+function finishPickReveal(state: GameState, rand: RandomFn, now: number): GameEffect[] {
+  const pick = state.dealerPick as DealerPickState;
+  const round = pick.contenders.map(id => ({ playerId: id, card: pick.slots[pick.picks[id]] }));
+  pick.history.push(round);
+  if (!pick.winnerId) {
+    const top = Math.max(...round.map(r => r.card.value ?? 0));
+    pick.used.push(...Object.values(pick.picks));
+    pick.contenders = round.filter(r => r.card.value === top).map(r => r.playerId);
+    pick.picks = {};
+    pick.stage = 'pick';
+    pick.deadline = now + DEALER_PICK_MS;
+    // Not enough face-down cards left for the tie-break: spread a fresh row.
+    if (pick.slots.length - pick.used.length < pick.contenders.length + 2) {
+      pick.slots = makePickSlots(pick.contenders.length + 4, rand, pick.slots.length + pick.history.length * 100);
+      pick.used = [];
+    }
+    return [];
+  }
+  const dealerId = pick.winnerId;
+  state.dealerDraw = { rounds: pick.history, dealerId };
+  state.dealerIndex = state.players.findIndex(p => p.id === dealerId);
+  const startDelay = pick.startDelayMs;
+  state.dealerPick = null;
+  // The round where the dealer was picked has no quiz (it starts from the next round).
+  const effects = dealRound(state, rand, now, startDelay, null);
+  state.lastEvent = state.lastEvent ?? { key: 'evDealerChosen', actor: state.players[state.dealerIndex].name };
+  return [{ kind: 'dealt' }, ...effects];
 }
 
 /**
@@ -316,7 +447,7 @@ function finishRound(state: GameState, winnerIdx: number, effects: GameEffect[])
   };
   state.quiz = null;
   state.turnDeadline = null;
-  state.kemarauTurns = 0;
+  state.activeEvent = null;
   state.lastEvent = { key: 'evRoundWon', actor: winner.name, points: pts };
   effects.push({ kind: 'roundWon', winnerId: winner.id, points: pts, matchWon });
 }
@@ -689,8 +820,18 @@ function resolveChallenge(state: GameState, playerId: string, doChallenge: boole
     return { ok: true, state, effects };
   }
 
+  const evidence = actor.hand.filter(c => c.color === pending.previousColor);
+  const result = (success: boolean, penalizedId: string, penalty: number) => {
+    state.lastChallenge = {
+      key: state.version + 1, actorId: actor.id, challengerId: challenger.id, success,
+      previousColor: pending.previousColor, evidence: success ? evidence : [], penalizedId, penalty
+    };
+    effects.push({ kind: 'challenge', result: state.lastChallenge });
+  };
+
   if (pending.wasIllegal) {
     // Bluff caught: the offender draws 4 and the challenger takes their turn.
+    result(true, actor.id, penaltyOf(state.config, 'wild4'));
     givePenalty(state, actor, penaltyOf(state.config, 'wild4'), rand, effects);
     state.currentPlayerIndex = chalIdx;
     state.lastEvent = { key: 'evChallengeWon', actor: actor.name };
@@ -699,6 +840,7 @@ function resolveChallenge(state: GameState, playerId: string, doChallenge: boole
 
   // Challenge failed: challenger draws the +4 amount plus the +2 amount (6 in normal mode).
   const failed = failedChallengePenalty(state.config);
+  result(false, challenger.id, failed);
   givePenalty(state, challenger, failed, rand, effects);
   state.lastEvent = { key: 'evChallengeLost', challenger: challenger.name, count: failed };
   if (pending.isWinningPlay) { finishRound(state, actorIdx, effects); return { ok: true, state, effects }; }
@@ -775,12 +917,23 @@ function answerQuiz(state: GameState, playerId: string, choice: number, rand: Ra
 /** The deadline currently running, if any (quiz first, then the turn timer). */
 export function currentDeadline(state: GameState): number | null {
   if (state.phase === 'round_over' || state.phase === 'match_over') return null;
+  if (state.dealerPick) return state.dealerPick.deadline;
   return state.quiz ? state.quiz.deadline : state.turnDeadline;
 }
 
 function timeout(state: GameState, playerId: string, rand: RandomFn, now: number): EngineResult {
   const deadline = currentDeadline(state);
   if (deadline === null || now < deadline) return fail('errTooEarly');
+  if (state.dealerPick) {
+    // Picking time is up (unpicked players get a random card), or the reveal is over.
+    if (state.dealerPick.stage === 'pick') {
+      autoPick(state, rand);
+      const effects: GameEffect[] = [];
+      maybeRevealPick(state, effects, now);
+      return { ok: true, state, effects };
+    }
+    return { ok: true, state, effects: finishPickReveal(state, rand, now) };
+  }
   if (actingPlayerId(state) !== playerId) return fail('errNotTurn');
   if (state.quiz) return answerQuiz(state, playerId, -1, rand, now); // time up = wrong answer
 
@@ -885,10 +1038,13 @@ function applyEvent(state: GameState, event: NusantaraEvent, rand: RandomFn, eff
         state.discardPile.splice(Math.max(0, state.discardPile.length - 1), 0, big); // under the top card
       }
       break;
-    case 'kemarau': // one full rotation: only the active color
-      state.kemarauTurns = alive.length;
+    case 'kemarau': // one full lap: only the active color (rule checked in canPlayCard)
       break;
   }
+  // Every event stays on the table for one full lap so everyone can see what is going on.
+  state.activeEvent = { event, turnsLeft: alive.length, turns: alive.length };
+  state.lastNusantara = event;
+  state.eventCountdown = EVENT_EVERY_LAPS * alive.length;
   // Nobody is at fault for holding one card after an event.
   for (const p of state.players) p.unoCalled = p.hand.length === 1;
   state.unoVulnerableId = null;
@@ -902,6 +1058,9 @@ function applyEvent(state: GameState, event: NusantaraEvent, rand: RandomFn, eff
 export function applyAction(prev: GameState, action: GameAction, opts: EngineOptions = {}): EngineResult {
   if (opts.expectedVersion !== undefined && opts.expectedVersion !== prev.version) return fail('errStale');
   if (prev.phase === 'round_over' || prev.phase === 'match_over') return fail('errRoundOver');
+  // While the first dealer is being picked, only picks (and the authority's timeouts) count.
+  if (prev.dealerPick && action.type !== 'PICK_DEALER_CARD' && action.type !== 'TIMEOUT') return fail('errCannotPlay');
+  if (!prev.dealerPick && action.type === 'PICK_DEALER_CARD') return fail('errCannotPlay');
   // While the dealer quiz runs, only the quiz may be answered.
   if (prev.quiz && action.type !== 'QUIZ_ANSWER' && action.type !== 'TIMEOUT') return fail('errQuizActive');
   if (prev.players.find(p => p.id === action.playerId)?.eliminated) return fail('errNotTurn');
@@ -922,6 +1081,7 @@ export function applyAction(prev: GameState, action: GameAction, opts: EngineOpt
     case 'CALL_UNO': res = callUno(state, action.playerId); break;
     case 'CATCH_UNO': res = catchUno(state, action.playerId, action.targetId, rand); break;
     case 'QUIZ_ANSWER': res = answerQuiz(state, action.playerId, action.choice, rand, now); break;
+    case 'PICK_DEALER_CARD': res = pickDealerCard(state, action.playerId, action.slot); break;
     case 'TIMEOUT': res = timeout(state, action.playerId, rand, now); break;
     default: res = fail('errCannotPlay');
   }
@@ -931,30 +1091,44 @@ export function applyAction(prev: GameState, action: GameAction, opts: EngineOpt
   next.version = prev.version + 1;
   const running = () => next.phase !== 'round_over' && next.phase !== 'match_over';
 
+  // The first-dealer pick runs on its own clock; nothing else applies yet.
+  if (prev.dealerPick) {
+    if (next.dealerPick?.stage === 'reveal' && prev.dealerPick.stage === 'pick') next.dealerPick.deadline = now + DEALER_REVEAL_MS;
+    return { ok: true, state: next, effects };
+  }
+
   checkEliminations(next, rand, effects);
 
   const prevActor = actingPlayerId(prev);
   const turnPassed = running() && !next.quiz && !prev.quiz && actingPlayerId(next) !== prevActor;
 
-  // Kemarau counts down one turn each time the turn passes.
-  if (turnPassed && next.kemarauTurns > 0) next.kemarauTurns -= 1;
-
-  // Nusantara events: a chance per full rotation, checked whenever the turn passes.
-  if (turnPassed && next.config.events && next.phase === 'playing' && !next.pendingAction) {
-    const chance = rulesOf(next.config).eventChance / Math.max(1, activeCount(next));
-    if (rand() < chance) {
-      applyEvent(next, EVENTS[Math.floor(rand() * EVENTS.length)], rand, effects);
+  if (turnPassed && next.config.events && next.phase !== 'round_over') {
+    // A running event lasts one lap; the next one comes every 4 laps (never in a burst).
+    if (next.activeEvent) {
+      next.activeEvent.turnsLeft -= 1;
+      if (next.activeEvent.turnsLeft <= 0) {
+        effects.push({ kind: 'eventEnded', event: next.activeEvent.event });
+        next.activeEvent = null;
+      }
+    }
+    if (next.eventCountdown > 0) next.eventCountdown -= 1;
+    if (!next.activeEvent && next.eventCountdown <= 0 && next.phase === 'playing' && !next.pendingAction) {
+      const pool = EVENTS.filter(e => e !== next.lastNusantara);
+      applyEvent(next, pool[Math.floor(rand() * pool.length)], rand, effects);
       checkEliminations(next, rand, effects);
     }
   }
 
   // Turn timer (Extreme modes): restarts whenever someone new must act or the actor acted.
-  const timerMs = rulesOf(next.config).turnTimerMs;
+  // A grace period keeps card animations from eating into the next player's time.
+  const timerMs = turnTimerFor(next);
   if (!timerMs || !running() || next.quiz) {
     next.turnDeadline = null;
   } else if (actingPlayerId(next) !== prevActor || action.playerId === prevActor || prev.quiz) {
     // Never start a turn clock while the cards are still being dealt.
-    next.turnDeadline = Math.max(now, next.playStartsAt ?? 0) + timerMs;
+    next.turnDeadline = Math.max(now, next.playStartsAt ?? 0) + timerMs + TURN_GRACE_MS;
+    // Everyone gets time to read a challenge result first.
+    if (effects.some(e => e.kind === 'challenge')) next.turnDeadline += CHALLENGE_PANEL_MS;
   }
 
   // The catch window only exists while the player really holds one un-called card

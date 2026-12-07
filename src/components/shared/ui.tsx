@@ -16,7 +16,7 @@ export function LangToggle() {
       type="button"
       data-testid="lang-toggle"
       onClick={() => { audio.play('click'); setLang(lang === 'id' ? 'en' : 'id'); }}
-      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-emerald-100 border border-white/15 transition"
+      className="h-9 flex items-center gap-1.5 px-2 sm:px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-emerald-100 border border-white/15 transition"
       title={t('switchLanguage')}
       aria-label={t('switchLanguage')}
     >
@@ -33,7 +33,7 @@ export function MuteToggle() {
     <button
       type="button"
       onClick={() => updateSettings({ muted: !muted })}
-      className="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition"
+      className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 transition"
       title={t('audioToggle')}
       aria-label={t('audioToggle')}
       aria-pressed={muted}
@@ -84,7 +84,11 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export const inputClass = 'w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-white/15 text-sm font-semibold text-white focus:outline-none focus:border-yellow-400';
 
 /** Accessible modal: rendered in place, traps nothing fancy but closes on Escape when allowed. */
-export function Modal({ children, onClose, labelledBy }: { children: ReactNode; onClose?: () => void; labelledBy?: string }) {
+/**
+ * Dialog. On phones it is a bottom sheet; with `dock` it floats just above the
+ * player's hand instead, so the hand stays visible (choosing a color, etc.).
+ */
+export function Modal({ children, onClose, labelledBy, dock = false }: { children: ReactNode; onClose?: () => void; labelledBy?: string; dock?: boolean }) {
   useEffect(() => {
     if (!onClose) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -92,8 +96,13 @@ export function Modal({ children, onClose, labelledBy }: { children: ReactNode; 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
-      <div className="animate-pop w-full max-w-md rounded-3xl bg-slate-900/95 border border-white/15 p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+    <div className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 ${dock ? 'bg-black/35' : 'bg-black/70'}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+      {/* Phones: a bottom sheet within thumb reach (or docked above the hand); larger screens: a centered dialog. */}
+      <div
+        className={`animate-sheet w-full sm:max-w-md bg-slate-900/95 border-white/15 shadow-2xl overflow-y-auto sm:rounded-3xl sm:border sm:p-6 ${dock
+          ? 'dock-sheet mx-3 rounded-3xl border px-4 py-4 max-h-[60vh]'
+          : 'rounded-t-3xl border-t px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] max-h-[88vh] sm:max-h-[92vh]'}`}
+      >
         {children}
       </div>
     </div>

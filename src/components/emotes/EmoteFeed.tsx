@@ -14,7 +14,7 @@ export { EmoteThumb };
 export function EmoteFeed() {
   const items = useStore(emoteFeedStore, s => s.items);
   return (
-    <div className="fixed bottom-40 left-3 z-[45] flex flex-col gap-1.5 pointer-events-none max-w-[190px]">
+    <div className="fixed right-2 top-[44%] sm:right-auto sm:top-auto sm:bottom-40 sm:left-3 z-[45] flex flex-col items-end sm:items-start gap-1.5 pointer-events-none max-w-[140px] sm:max-w-[190px]">
       {items.map(i => (
         <div key={i.key} className="animate-pop flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/85 border border-white/15 text-[11px] text-white shadow-lg">
           <EmoteThumb id={i.emoteId} size={18} />

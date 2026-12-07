@@ -24,7 +24,7 @@ function client(rm: RoomManager, playerId: string, secret = `s_${playerId}`) {
 }
 
 test('online rooms: create, join, start, hidden hands, full round with 2 humans + bot', async () => {
-  const rm = new RoomManager({ rand: seededRandom(42), botDelay: [1, 3] });
+  const rm = new RoomManager({ rand: seededRandom(42), botDelay: [1, 3], pickDealer: false });
   const a = client(rm, 'alice');
   const b = client(rm, 'bob');
   a.send({ t: 'create', nonce: 'n1', name: 'Table', maxPlayers: 4, isPublic: true, config: { deckVariant: 'extended', stacking: true, intensity: 'extreme', targetScore: 0 } });
@@ -84,7 +84,7 @@ test('online rooms: create, join, start, hidden hands, full round with 2 humans 
 });
 
 test('online rooms: identity is bound by secret; reconnect restores the seat; bots cover disconnects', async () => {
-  const rm = new RoomManager({ rand: seededRandom(3), botDelay: [1, 2] });
+  const rm = new RoomManager({ rand: seededRandom(3), botDelay: [1, 2], pickDealer: false });
   const a = client(rm, 'ana');
   const b = client(rm, 'budi');
   a.send({ t: 'create', nonce: 'n', name: 'T', maxPlayers: 3, isPublic: false, config: {} });
@@ -137,7 +137,7 @@ test('online rooms: waiting-room reload grace keeps the player; leaving deletes 
 });
 
 test('online rooms: quiz answer key and Extreme card counts never reach clients', () => {
-  const rm = new RoomManager({ rand: seededRandom(11), botDelay: [5000, 6000] });
+  const rm = new RoomManager({ rand: seededRandom(11), botDelay: [5000, 6000], pickDealer: false });
   const a = client(rm, 'host');
   const b = client(rm, 'guest');
   a.send({ t: 'create', nonce: 'n', name: 'T', maxPlayers: 3, isPublic: false, config: { intensity: 'extreme', quiz: true } });
@@ -160,4 +160,47 @@ test('online rooms: quiz answer key and Extreme card counts never reach clients'
   // A client cannot fire timeouts itself.
   a.send({ t: 'action', nonce: 'x', action: { type: 'TIMEOUT', playerId: 'host' }, version: real.version });
   assert.ok(a.errors().includes('errCannotPlay'));
+});
+
+test('online rooms: players pick the first dealer; face-down values stay secret until the flip', async () => {
+  const rm = new RoomManager({ rand: seededRandom(21), botDelay: [5, 10] });
+  const a = client(rm, 'p1');
+  const b = client(rm, 'p2');
+  a.send({ t: 'create', nonce: 'n', name: 'T', maxPlayers: 3, isPublic: false, config: { quiz: true } });
+  const code = a.lobby()!.code;
+  b.send({ t: 'join', nonce: 'j', code });
+  b.send({ t: 'ready', ready: true });
+  a.send({ t: 'addBot' });
+  a.send({ t: 'start', nonce: 's' });
+  const real = rm.debugRoom(code)!.game!;
+  assert.ok(real.dealerPick && real.dealerPick.stage === 'pick', 'pick phase first');
+  assert.ok(real.players.every(p => p.hand.length === 0), 'nothing dealt yet');
+  const view = b.lobby()!.game!;
+  assert.ok(view.dealerPick!.slots.every(c => c.value === null), 'values hidden while picking');
+  a.send({ t: 'action', nonce: 'x1', action: { type: 'PICK_DEALER_CARD', playerId: 'p1', slot: 0 }, version: real.version });
+  const v1 = rm.debugRoom(code)!.game!.version;
+  b.send({ t: 'action', nonce: 'x2', action: { type: 'PICK_DEALER_CARD', playerId: 'p2', slot: 0 }, version: v1 });
+  assert.ok(b.errors().includes('errInvalidTarget'), 'a taken card cannot be picked again');
+  b.send({ t: 'action', nonce: 'x3', action: { type: 'PICK_DEALER_CARD', playerId: 'p2', slot: 1 }, version: v1 });
+  await sleep(60); // the bot picks
+  const reveal = b.lobby()!.game!;
+  assert.equal(reveal.dealerPick?.stage, 'reveal', 'flipped once everyone picked');
+  const shown = reveal.dealerPick!.slots.filter(c => c.value !== null).length;
+  assert.equal(shown, 3, 'only the picked cards are shown');
+  // After the reveal (and any tie-break picks by the clock), the dealer deals without a quiz.
+  for (let i = 0; i < 40 && rm.debugRoom(code)!.game!.dealerPick; i++) {
+    const g = rm.debugRoom(code)!.game!;
+    for (const c of [a, b]) {
+      if (g.dealerPick?.stage === 'pick' && g.dealerPick.contenders.includes(c.playerId) && g.dealerPick.picks[c.playerId] === undefined) {
+        const taken = new Set([...g.dealerPick.used, ...Object.values(g.dealerPick.picks)]);
+        const slot = g.dealerPick.slots.findIndex((_, i2) => !taken.has(i2));
+        c.send({ t: 'action', nonce: `t${i}${c.playerId}`, action: { type: 'PICK_DEALER_CARD', playerId: c.playerId, slot }, version: g.version });
+      }
+    }
+    await sleep(250);
+  }
+  const dealt = rm.debugRoom(code)!.game!;
+  assert.equal(dealt.dealerPick, null, 'dealer picked');
+  assert.ok(dealt.players.every(p => p.hand.length >= 7), 'cards dealt');
+  assert.equal(dealt.quiz, null, 'no quiz in the dealer-pick round');
 });

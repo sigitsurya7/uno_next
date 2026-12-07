@@ -13,7 +13,7 @@ export function canPlayCard(card: Card, state: GameState): boolean {
   const top = topCard(state);
   if (!top || state.activeColor === null) return false;
   // Kemarau event: only the active color may be played (no wilds, no number/symbol matches).
-  if ((state.kemarauTurns ?? 0) > 0) return card.color === state.activeColor;
+  if (state.activeEvent?.event === 'kemarau') return card.color === state.activeColor;
   if (card.color === 'wild') return true;
   if (card.color === state.activeColor) return true;
   if (card.type === 'number' && top.type === 'number' && card.value === top.value) return true;
@@ -59,7 +59,8 @@ export interface ModeRules {
   /** Holding more cards than this knocks a player out of the round (null = no limit). */
   handLimit: number | null;
   /** Chance of a Nusantara event per full table rotation (when events are on). */
-  eventChance: number;
+  /** Turn timer when the only human is up against bots (more forgiving). */
+  turnTimerBotsMs: number | null;
 }
 
 export const MODE_RULES: Record<Intensity, ModeRules> = {
@@ -67,19 +68,19 @@ export const MODE_RULES: Record<Intensity, ModeRules> = {
     turnTimerMs: null, timeoutDraw: 0, unoCatch: 2,
     quizTimerMs: 10_000, quizRewards: [7, 5, 3], quizFailPenalty: 7, quizDifficulty: 1,
     losersPayRate: 0, allowNegative: false, lastCardNumber: false, hideCounts: false, handLimit: null,
-    eventChance: 0.1
+    turnTimerBotsMs: null
   },
   extreme: {
     turnTimerMs: 15_000, timeoutDraw: 2, unoCatch: 4,
     quizTimerMs: 8_000, quizRewards: [7, 5, 3], quizFailPenalty: 14, quizDifficulty: 2,
     losersPayRate: 0.5, allowNegative: true, lastCardNumber: true, hideCounts: true, handLimit: 30,
-    eventChance: 0.1
+    turnTimerBotsMs: 20_000
   },
   superExtreme: {
     turnTimerMs: 8_000, timeoutDraw: 4, unoCatch: 8,
     quizTimerMs: 6_000, quizRewards: [7, 5, 3], quizFailPenalty: 28, quizDifficulty: 3,
     losersPayRate: 0.75, allowNegative: true, lastCardNumber: true, hideCounts: true, handLimit: 25,
-    eventChance: 0.25
+    turnTimerBotsMs: 12_000
   }
 };
 
@@ -95,6 +96,7 @@ export function rulesOf(config: Pick<GameConfig, 'intensity'> & { extreme?: Part
   return {
     ...base,
     turnTimerMs: t.turnTimer ? base.turnTimerMs : null,
+    turnTimerBotsMs: t.turnTimer ? base.turnTimerBotsMs : null,
     timeoutDraw: t.turnTimer ? base.timeoutDraw : 0,
     unoCatch: t.bigUnoCatch ? base.unoCatch : 2,
     losersPayRate: t.losersPay ? base.losersPayRate : 0,
@@ -151,4 +153,25 @@ export function playableCardIds(state: GameState, playerId: string): string[] {
 export function stackCompanionIds(state: GameState, hand: readonly Card[], lead: Card): string[] {
   if (!state.config.stacking || state.phase === 'drawn_decision') return [];
   return hand.filter(c => c.id !== lead.id && isStackGroup([lead, c])).map(c => c.id);
+}
+
+/** Nusantara events: one every 4 full laps of turns, each lasting one lap. */
+export const EVENT_EVERY_LAPS = 4;
+/** Extra time added to every turn clock so card animations never eat into it. */
+export const TURN_GRACE_MS = 1200;
+/** Time everyone gets to read a challenge result before play goes on. */
+export const CHALLENGE_PANEL_MS = 4000;
+/** First-dealer pick: time to choose a card, and how long the picked cards stay face up. */
+export const DEALER_PICK_MS = 10_000;
+export const DEALER_REVEAL_MS = 2800;
+
+/**
+ * Turn timer for this table: the mode's timer, or the more forgiving one when the
+ * only human plays against bots (a single human cannot keep up with instant bots).
+ */
+export function turnTimerFor(state: Pick<GameState, 'config' | 'players'>): number | null {
+  const rules = rulesOf(state.config);
+  if (!rules.turnTimerMs) return null;
+  const humans = state.players.filter(p => !p.isBot).length;
+  return humans <= 1 && rules.turnTimerBotsMs ? rules.turnTimerBotsMs : rules.turnTimerMs;
 }

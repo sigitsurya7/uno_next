@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  actingPlayerId, applyAction, createNextRound, createRound, currentDeadline, decideBotMove,
+  actingPlayerId, applyAction, botThinkMs, createNextRound, createRound, currentDeadline, decideBotMove, nextBotActor,
   type Card, type EngineResult, type GameAction, type GameConfig, type GameEffect, type GameState, type PlayerSeed
 } from '@/engine';
 import { profileStore } from '@/store/appStores';
@@ -35,20 +35,20 @@ const isOnline = () => gameStore.getState().mode === 'online';
 export const isAuthority = () => !isOnline() || multiplayer.isAuthority();
 /** Who may deal the next round / start a new match: bots mode, or the lobby host. */
 export const canControlRounds = () => !isOnline() || multiplayer.isHost();
-const dealKeyOf = (s: GameState) => `${s.matchId}:${s.roundNumber}`;
+/** A round is "dealt" twice in its life only in the first round: picking the dealer, then the real deal. */
+const dealKeyOf = (s: GameState) => `${s.matchId}:${s.roundNumber}:${s.dealerPick ? 'pick' : 'deal'}`;
 
 let botTimer: ReturnType<typeof setTimeout> | null = null;
 let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Time before timers start: dealer reveal (first round) plus the deal animation. */
-export function startDelayFor(firstRound: boolean): number {
-  if (!fx.fxEnabled()) return 800;
-  return (firstRound ? 2800 : 0) + 4200;
+/** Time before turn timers start: the deal animation. */
+export function startDelayFor(): number {
+  return fx.fxEnabled() ? 4200 : 800;
 }
 
-/** The quiz appears once the dealer reveal is over and runs during the deal. */
-export function quizDelayFor(firstRound: boolean): number {
-  return fx.fxEnabled() ? (firstRound ? 2800 : 300) : 0;
+/** The quiz appears as soon as the deal starts and runs during it. */
+export function quizDelayFor(): number {
+  return fx.fxEnabled() ? 300 : 0;
 }
 let dealSession = 0;
 let lastDealKey: string | null = null;
@@ -69,8 +69,8 @@ export function startBotMatch(cfg: Partial<GameConfig> & { totalPlayers: number 
     const name = BOT_NAMES[i % BOT_NAMES.length];
     seeds.push({ id: `bot_${i + 1}`, name, avatar: generateAvatarUrl(`uno_bot_${name}_${i}`), isBot: true });
   }
-  // First round of a session: the first dealer is picked by drawing the highest card.
-  const { state, effects } = createRound(seeds, cfg, { now: Date.now(), startDelayMs: startDelayFor(true), quizDelayMs: quizDelayFor(true) });
+  // First round of a session: the players pick the first dealer from face-down cards.
+  const { state, effects } = createRound(seeds, cfg, { now: Date.now(), startDelayMs: startDelayFor(), quizDelayMs: quizDelayFor(), pickDealer: true });
   gameStore.replace({ state, mode: 'bots', lobbyCode: null });
   void beginDeal(state, effects);
 }
@@ -112,6 +112,14 @@ async function beginDeal(state: GameState, initialEffects: GameEffect[]): Promis
   const session = ++dealSession;
   clearBotTimer();
 
+  // First round: nothing is dealt until the players have picked the dealer.
+  if (state.dealerPick) {
+    dealSession++;
+    visualStore.setState({ dealing: null, visibleCounts: {}, discardRevealed: true, revealing: false });
+    scheduleBots();
+    return;
+  }
+
   if (!fx.fxEnabled()) {
     finishDeal(session, initialEffects);
     return;
@@ -119,14 +127,7 @@ async function beginDeal(state: GameState, initialEffects: GameEffect[]): Promis
 
   const counts: Record<string, number> = {};
   state.players.forEach(p => { counts[p.id] = 0; });
-  visualStore.setState({ dealing: key, visibleCounts: counts, discardRevealed: false, revealing: !!state.dealerDraw });
-
-  // First round: everyone draws a card to find the dealer (overlay animation).
-  if (state.dealerDraw) {
-    await fx.wait(2600);
-    if (session !== dealSession) return;
-    visualStore.setState({ revealing: false });
-  }
+  visualStore.setState({ dealing: key, visibleCounts: counts, discardRevealed: false, revealing: false });
   await fx.wait(180); // let seats mount and settle
   if (session !== dealSession) return;
 
@@ -187,8 +188,14 @@ export function skipDeal(): void {
 
 /** Authority-side commit of an engine result. */
 function commit(res: Extract<EngineResult, { ok: true }>): void {
+  const before = current();
   gameStore.setState({ state: res.state });
   if (isOnline()) multiplayer.publishGame(res.state, res.effects);
+  // The dealer was just picked: now the cards are really dealt.
+  if (before && dealKeyOf(before) !== dealKeyOf(res.state)) {
+    void beginDeal(res.state, res.effects.filter(e => e.kind !== 'dealt'));
+    return;
+  }
   void runEffects(res.state, res.effects);
   scheduleBots();
 }
@@ -272,6 +279,18 @@ async function runEffects(state: GameState, effects: GameEffect[]): Promise<void
         if (p) showToast(t('evEliminated', { actor: p.name }), 'warn');
         break;
       }
+      case 'pick':
+        audio.play('deal');
+        break;
+      case 'dealerReveal':
+        audio.play(e.tie ? 'error' : 'uno');
+        break;
+      case 'challenge':
+        audio.play(e.result.penalizedId === local ? 'penalty' : 'action');
+        break;
+      case 'eventEnded':
+        showToast(t('eventEnded', { name: t(`event_${e.event}` as TranslationKey) }), 'info');
+        break;
       case 'timeout':
         audio.play('error');
         fx.badge(t('quizTimeUp'), fx.anchorRect(e.playerId, local), 'amber');
@@ -394,12 +413,11 @@ export function scheduleBots(): void {
   if (!st || !isAuthority()) return;
   scheduleDeadline(st);
   if (visualStore.getState().dealing) return;
-  const actor = actingPlayerId(st);
-  if (!actor || !isBotControlled(st, actor)) return;
+  const actor = nextBotActor(st, id => isBotControlled(st, id));
+  if (!actor) return;
   const version = st.version;
-  // A bot dealer "thinks" a little longer over a quiz question.
-  const delay = st.quiz ? 1800 + Math.random() * 1700 : 650 + Math.random() * 450;
-  botTimer = setTimeout(() => void runBotTurn(actor, version), delay);
+  // Paced so a human can follow every move (1.5-3 s a turn, longer after a challenge).
+  botTimer = setTimeout(() => void runBotTurn(actor, version), botThinkMs(st, actor));
 }
 
 async function runBotTurn(botId: string, version: number): Promise<void> {
@@ -515,6 +533,9 @@ export const actions = {
   answerQuiz(choice: number) {
     return perform({ type: 'QUIZ_ANSWER', playerId: me(), choice });
   },
+  pickDealerCard(slot: number) {
+    return perform({ type: 'PICK_DEALER_CARD', playerId: me(), slot });
+  },
   draw() {
     return perform({ type: 'DRAW_CARD', playerId: me() }, { drawFlight: true });
   },
@@ -544,7 +565,7 @@ export const actions = {
       if (canControlRounds()) multiplayer.requestNextRound(newMatch || st.phase === 'match_over');
       return;
     }
-    const { state, effects } = createNextRound(st, { newMatch, now: Date.now(), startDelayMs: startDelayFor(false), quizDelayMs: quizDelayFor(false) });
+    const { state, effects } = createNextRound(st, { newMatch, now: Date.now(), startDelayMs: startDelayFor(), quizDelayMs: quizDelayFor() });
     gameStore.setState({ state });
     if (isOnline()) multiplayer.publishGame(state, effects);
     void beginDeal(state, effects);

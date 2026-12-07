@@ -190,3 +190,19 @@ server; its Next.js integration is the standard custom-server API and needs one 
 - Super Extreme rounds can be worth several hundred points, so a 500 target can end in one round.
 - If a Shuffle card pools fewer cards than players, some players can end up with no cards;
   not seen in simulation, not handled specially.
+
+
+## Update 4 (2026-12-07): dealer pick, pacing, challenge explanation, events schedule, mobile UX
+
+- First dealer: players pick face-down cards (`PICK_DEALER_CARD`, `state.dealerPick`), reveal,
+  tie re-pick, then the deal; no quiz in that round. Redacted online until the flip.
+- Nusantara events: deterministic schedule (`eventCountdown`, every 4 laps), `activeEvent` for
+  1 lap, no repeats; table tint + `EventStrip`.
+- `lastChallenge` + `ChallengeResultPanel`; turn clock paused for it.
+- Bot pacing `botThinkMs` (shared by host tab and server); `turnTimerFor` (relaxed vs bots);
+  `TURN_GRACE_MS` on every turn clock; "Your turn!" cue with vibration.
+- Mobile: compact header, bottom-sheet dialogs (color / drawn card docked above the hand),
+  hand that fits itself to the width, larger cards on tall phones, smaller seats at 7+ players.
+- Tests: 41 pass (new: event schedule, dealer pick, challenge result, timer, online pick).
+  Browser runs at 360x740 and 390x844 (4/6/10 players), two-device online, same-browser
+  multiplayer: 0 page errors, no horizontal overflow.

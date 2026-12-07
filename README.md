@@ -33,30 +33,40 @@ npm run check        # all of the above
 - **Stacking house rule** (checkbox in the Extended deck's house rules, off by default):
   play several cards with the same number or the same action at once (effects add up),
   and pass +2/+4 penalties on. With stacking on, Wild +4 cannot be challenged.
-- **Dealer**: the first dealer is picked by drawing for the highest card (ties redraw).
-  The deal button moves one seat each round and carries on into new matches; the player
-  to the dealer's left starts. Works with bots, same-browser rooms and online rooms.
-- **Dealer quiz** (checkbox "Dealer quiz", on by default): while cards are dealt, the dealer
+- **Dealer**: in the first round every player picks one face-down card from a spread
+  (10 s; no pick = random card). The cards flip together and the highest deals; ties pick
+  again among the tied players. Nothing is dealt and there is no quiz in that round.
+  The dealer then moves one seat each round and carries on into new matches; the player
+  to the dealer's left starts. Works with bots, same-browser rooms and online rooms (card
+  values stay on the server until the flip).
+- **Dealer quiz** (checkbox "Dealer quiz", on by default, from round 2): while cards are dealt, the dealer
   answers up to 3 multiple-choice questions (mixed arithmetic such as `1 × 3 + 5`, or
   Nusantara trivia). Everyone sees the quiz; only the dealer answers. A wrong answer moves
   to the next question. Correct on question 1 / 2 / 3 = +7 / +5 / +3; three misses cost
   7 / 14 / 28 points (Normal / Extreme / Super Extreme). Bots answer about 70% correctly.
   The answer key never leaves the server in online rooms.
-- **Nusantara events** (checkbox; off by default in Normal, on in Extreme modes): Gempa
+- **Nusantara events** (checkbox; off by default in Normal, on in Extreme modes): one event
+  every 4 laps of turns, never the same one twice in a row; it stays for 1 lap with a
+  colored table and a strip explaining it (and a "next event in N laps" pill otherwise). Gempa
   (hands pass to the next player), Banjir (everyone draws 2), Mudik (direction flips),
   Pasar Malam (everyone discards their highest number card), Kemarau (only the active
   color can be played for one lap).
+- **Wild +4 challenge result**: everyone sees who was right and why (the old color, the
+  penalty, and the challenged player's cards of that color as proof when the bluff is caught).
 - **Extreme rules** (each one a checkbox in setup, all on by default; Normal has none):
 
   | Rule | Extreme | Super Extreme |
   |---|---|---|
-  | Turn timer (timeout draws) | 15 s, draw 2 | 8 s, draw 4 |
+  | Turn timer (timeout draws) | 15 s (20 s vs bots), draw 2 | 8 s (12 s vs bots), draw 4 |
   | Missed UNO penalty | +4 | +8 |
   | Quiz timer / difficulty | 8 s, harder | 6 s, hardest |
   | Losers lose share of own hand points | 50% | 75% |
   | Last card must be a number card | yes | yes |
   | Opponent card counts hidden until 1 card | yes | yes |
   | Hand limit (over it = out of the round) | 30 | 25 |
+
+  Turn clocks start after card animations (+1.2 s grace) and pause while a challenge result
+  is shown. Bots think 1.5-3 s per turn (about 1 s with a single option).
 
   Scores can go negative in Extreme modes (Normal stops at 0). An eliminated player's
   cards go back into the deck; if only one player is left, they win the round.

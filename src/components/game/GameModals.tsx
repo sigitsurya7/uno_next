@@ -20,13 +20,13 @@ function ColorPicker({ busy }: { busy: boolean }) {
   const t = useT();
   const lang = useLang();
   return (
-    <Modal labelledBy="color-title">
+    <Modal labelledBy="color-title" dock>
       <h3 id="color-title" className="font-display font-bold text-xl text-yellow-300 mb-1">{t('chooseColorTitle')}</h3>
-      <p className="text-xs text-slate-300 mb-4">{t('chooseColorDesc')}</p>
-      <div className="grid grid-cols-2 gap-3">
+      <p className="text-xs text-slate-300 mb-3 sm:mb-4">{t('chooseColorDesc')}</p>
+      <div className="grid grid-cols-4 sm:grid-cols-2 gap-2 sm:gap-3">
         {COLORS.map((c: CardColor) => (
           <button key={c} type="button" data-testid={`color-${c}`} disabled={busy} onClick={() => void actions.chooseColor(c)}
-            className="game-btn h-20 rounded-2xl font-display font-bold text-lg text-white border-2 border-white/30 shadow-lg disabled:opacity-60"
+            className="game-btn h-14 sm:h-20 rounded-2xl font-display font-bold text-sm sm:text-lg text-white border-2 border-white/30 shadow-lg disabled:opacity-60"
             style={{ background: COLOR_HEX[c] }}>
             {colorName(lang, c)}
           </button>
@@ -86,7 +86,7 @@ function DrawnDecision({ busy }: { busy: boolean }) {
   }, (a, b) => a?.id === b?.id);
   if (!card) return null;
   return (
-    <Modal labelledBy="drawn-title">
+    <Modal labelledBy="drawn-title" dock>
       <h3 id="drawn-title" className="font-display font-bold text-xl text-yellow-300 mb-1">{t('drawnPlayableTitle')}</h3>
       <p className="text-xs text-slate-300 mb-4">{t('drawnPlayableDesc')}</p>
       <div className="flex justify-center mb-5"><UnoCard card={card} /></div>

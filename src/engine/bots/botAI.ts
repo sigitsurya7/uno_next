@@ -1,4 +1,4 @@
-import { isStackGroup, playableCardIds, violatesLastCard } from '../rules/rules';
+import { CHALLENGE_PANEL_MS, isStackGroup, playableCardIds, violatesLastCard } from '../rules/rules';
 import { cardPoints } from '../scoring/scoring';
 import type { Card, GameAction, GameState, PlayerState } from '../types';
 import type { RandomFn } from '../cards/deck';
@@ -26,6 +26,15 @@ export function decideBotMove(state: GameState, botId: string, rand: RandomFn = 
   const bot = state.players.find(p => p.id === botId);
   if (!bot || bot.eliminated) return null;
   const pending = state.pendingAction;
+
+  const pick = state.dealerPick;
+  if (pick) {
+    if (pick.stage !== 'pick' || !pick.contenders.includes(botId) || pick.picks[botId] !== undefined) return null;
+    const taken = new Set([...pick.used, ...Object.values(pick.picks)]);
+    const free = pick.slots.map((_, i) => i).filter(i => !taken.has(i));
+    if (!free.length) return null;
+    return { action: { type: 'PICK_DEALER_CARD', playerId: botId, slot: free[Math.floor(rand() * free.length)] } };
+  }
 
   if (state.quiz) {
     if (state.quiz.dealerId !== botId) return null;
@@ -99,4 +108,26 @@ function playDecision(bot: PlayerState, cardIds: string[], rand: RandomFn): BotD
       : { type: 'PLAY_CARD', playerId: bot.id, cardId: cardIds[0] },
     callUnoFirst: remaining === 1 && !bot.unoCalled && rand() < 0.8
   };
+}
+
+/**
+ * How long a bot "thinks" before moving, so a human can follow the table:
+ * 1.5-3 s for a normal turn, about 1 s when there is only one sensible move,
+ * a little longer for quiz questions and right after a challenge result.
+ */
+export function botThinkMs(state: GameState, botId: string, rand: RandomFn = Math.random): number {
+  const span = (min: number, max: number) => min + rand() * (max - min);
+  if (state.dealerPick) return span(900, 2600);
+  if (state.quiz) return span(1800, 3500);
+  let ms: number;
+  const pending = state.pendingAction;
+  if (pending && pending.type !== 'penalty_stack' && pending.type !== 'drawn_decision') {
+    ms = span(1000, 1800); // color / swap target / challenge decisions
+  } else {
+    const options = playableCardIds(state, botId).length;
+    ms = options <= 1 ? span(900, 1400) : span(1500, 3000);
+  }
+  // Leave the challenge explanation on screen long enough to be read.
+  if (state.lastChallenge && state.lastChallenge.key === state.version) ms += CHALLENGE_PANEL_MS;
+  return ms;
 }

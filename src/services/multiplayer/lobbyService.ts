@@ -240,7 +240,9 @@ class LobbyService implements MultiplayerBackend {
     if (!this.canStart(l)) return { ok: false, error: 'allMustBeReady' };
     const { state, effects } = createRound(
       l.players.map(p => ({ id: p.id, name: p.name, avatar: p.avatar, isBot: p.isBot, score: 0 })),
-      l.config
+      l.config,
+      // The players pick the first dealer themselves; the deal animation follows.
+      { now: Date.now(), startDelayMs: 4200, quizDelayMs: 300, pickDealer: true }
     );
     this.publishGame(state, effects);
     return { ok: true };

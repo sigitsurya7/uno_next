@@ -67,7 +67,7 @@ export function QuizPanel() {
   const failedLine = showingResult && !shownResult!.correct && !quiz ? t('quizFailed', { n: shownResult!.delta }) : null;
 
   return (
-    <div className="fixed left-1/2 top-16 -translate-x-1/2 z-[45] w-[min(94vw,460px)] pointer-events-auto" data-testid="quiz-panel" data-dealer={isDealer ? 'me' : 'other'}>
+    <div className="fixed left-1/2 top-16 -translate-x-1/2 z-[64] w-[min(94vw,460px)] pointer-events-auto" data-testid="quiz-panel" data-dealer={isDealer ? 'me' : 'other'}>
       <div className="animate-pop rounded-3xl bg-slate-950/95 border-2 border-yellow-400/60 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-4 pt-3">
           <div className="flex items-center gap-2 text-yellow-300 font-display font-bold">

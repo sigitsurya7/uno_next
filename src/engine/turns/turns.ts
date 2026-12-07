@@ -24,6 +24,8 @@ export function activeCount(state: Pick<GameState, 'players'>): number {
 /** The player who must act now (quiz dealer, prompt owner, or the current player). */
 export function actingPlayerId(state: GameState): string | null {
   if (state.phase === 'round_over' || state.phase === 'match_over') return null;
+  const pick = state.dealerPick;
+  if (pick) return pick.contenders.find(id => pick.picks[id] === undefined) ?? pick.contenders[0] ?? null;
   if (state.quiz) return state.quiz.dealerId;
   const p = state.pendingAction;
   if (p) {
@@ -31,4 +33,18 @@ export function actingPlayerId(state: GameState): string | null {
     return p.playerId;
   }
   return state.players[state.currentPlayerIndex]?.id ?? null;
+}
+
+/**
+ * The bot (or bot-played human) that should move next, if any. During the
+ * first-dealer pick several players choose at once, so any unpicked bot qualifies.
+ */
+export function nextBotActor(state: GameState, isBotControlled: (id: string) => boolean): string | null {
+  const pick = state.dealerPick;
+  if (pick) {
+    if (pick.stage !== 'pick') return null;
+    return pick.contenders.find(id => pick.picks[id] === undefined && isBotControlled(id)) ?? null;
+  }
+  const actor = actingPlayerId(state);
+  return actor && isBotControlled(actor) ? actor : null;
 }

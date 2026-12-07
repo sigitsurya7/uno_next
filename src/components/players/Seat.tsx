@@ -63,7 +63,7 @@ export const Seat = memo(function Seat({ playerId, pos }: { playerId: string; po
                 <span className="truncate">{view.name}</span>
               </div>
               <div className="flex items-center justify-between text-[10px] text-slate-300 mt-0.5 gap-2">
-                <span className="font-bold text-yellow-300" data-testid="seat-count">
+                <span className="font-bold text-yellow-300 whitespace-nowrap" data-testid="seat-count">
                   {view.eliminated ? t('eliminatedBadge') : hideNow ? t('hiddenCount') : t('cardsCount', { n: shown })}
                 </span>
                 <span className="font-mono text-slate-400">{view.score}pt</span>
