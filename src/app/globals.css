@@ -1,0 +1,324 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-display: var(--font-fredoka, 'Fredoka'), ui-rounded, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-jakarta, 'Plus Jakarta Sans'), ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  --card-w: 84px;
+  --card-h: 124px;
+  --hand-overlap: -24px;
+  --seat-scale: 1;
+  --uno-red: #e52521;
+  --uno-blue: #1d63dc;
+  --uno-green: #22a447;
+  --uno-yellow: #f4c414;
+  --uno-wild: #18181b;
+}
+
+@media (max-width: 1024px) {
+  :root { --card-w: 76px; --card-h: 112px; --hand-overlap: -22px; --seat-scale: 0.94; }
+}
+@media (max-width: 640px) {
+  :root { --card-w: 62px; --card-h: 92px; --hand-overlap: -20px; --seat-scale: 0.74; }
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: radial-gradient(circle at 50% 20%, #0f2e24 0%, #071713 60%, #040c0a 100%);
+  color: #f8fafc;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ------------------------------------------------------------------ */
+/* Table                                                               */
+/* ------------------------------------------------------------------ */
+.table-stage {
+  background: radial-gradient(ellipse 75% 60% at 50% 48%, rgba(22, 114, 77, 0.92) 0%, rgba(11, 66, 46, 0.96) 58%, rgba(5, 30, 22, 1) 100%);
+}
+.table-oval-rail {
+  position: absolute;
+  inset: 56px 28px 142px 28px;
+  border-radius: 9999px;
+  border: 10px solid rgba(92, 52, 24, 0.72);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.45), inset 0 0 0 2px rgba(253, 224, 71, 0.14), 0 18px 50px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 1;
+}
+@media (max-width: 640px) {
+  .table-oval-rail { inset: 52px 8px 132px 8px; border-width: 6px; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Cards                                                               */
+/* ------------------------------------------------------------------ */
+.uno-card {
+  width: var(--card-w);
+  height: var(--card-h);
+  border-radius: 13px;
+  position: relative;
+  flex-shrink: 0;
+  user-select: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  /* Fix (flicker): only transform is transitioned; no filter/box-shadow animation. */
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+  background: #fff;
+  padding: 4px;
+}
+.uno-card-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.uno-card.playable { cursor: pointer; }
+.uno-card.playable::after {
+  /* Static highlight ring shown on hover via opacity only. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  box-shadow: 0 0 0 2.5px #fde047 inset;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.uno-card.playable:hover { transform: translateY(-22px) scale(1.08); z-index: 40 !important; }
+.uno-card.playable:hover::after { opacity: 1; }
+.uno-card.unplayable { cursor: not-allowed; }
+.uno-card.unplayable::after {
+  /* Dimming overlay (static, no filter) */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  background: rgba(2, 6, 23, 0.34);
+  pointer-events: none;
+}
+.uno-card.unplayable:hover { transform: translateY(-6px); }
+
+.hand-card { margin-left: var(--hand-overlap); }
+.hand-card:first-child { margin-left: 0; }
+.hand-card-enter { animation: handCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+.hand-scroll::-webkit-scrollbar { height: 6px; }
+.hand-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
+
+/* ------------------------------------------------------------------ */
+/* Seats                                                               */
+/* ------------------------------------------------------------------ */
+.seat-pod {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--seat-scale));
+  z-index: 15;
+}
+.mini-fan { display: flex; align-items: center; justify-content: center; height: 22px; padding-left: 6px; }
+.mini-card-back {
+  width: 14px;
+  height: 21px;
+  margin-left: -6px;
+  border-radius: 3px;
+  background: linear-gradient(135deg, #1e293b 0%, #09090b 100%);
+  border: 1.5px solid #f8fafc;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+  position: relative;
+}
+.mini-card-back::after {
+  /* Miniature of the original four-color back emblem. */
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: conic-gradient(#e52521 0 25%, #1d63dc 0 50%, #facc15 0 75%, #22a447 0);
+  border-radius: 1.5px;
+}
+
+/*
+ * Active turn ring. Fix (flicker): the original animated box-shadow forever.
+ * Here a static glow lives on a pseudo-element and only opacity/transform animate,
+ * which stay on the compositor.
+ */
+.turn-ring { position: relative; }
+.turn-ring::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 3px solid rgb(250, 204, 21);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.6);
+  opacity: 0;
+  pointer-events: none;
+}
+.turn-ring.is-active::before { animation: turnPulse 1.6s ease-in-out infinite; }
+@keyframes turnPulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.035); }
+}
+
+/* Direction orbit */
+@keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+.dir-cw { animation: spinCW 18s linear infinite; }
+.dir-ccw { animation: spinCCW 18s linear infinite; }
+
+/* Draw pile depth */
+.draw-stack { position: relative; cursor: pointer; }
+.draw-stack::before, .draw-stack::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  background: #e2e8f0;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  z-index: -1;
+}
+.draw-stack::before { transform: translate(-3px, 3px); }
+.draw-stack::after { transform: translate(-6px, 6px); opacity: 0.8; }
+
+.drop-active { outline: 4px solid #fde047; outline-offset: 2px; transform: scale(1.06); }
+
+/* ------------------------------------------------------------------ */
+/* Generic animations                                                  */
+/* ------------------------------------------------------------------ */
+@keyframes handCardIn { from { opacity: 0; transform: translateY(26px) scale(0.86); } to { opacity: 1; transform: none; } }
+@keyframes popIn { from { opacity: 0; transform: scale(0.85) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes shakeX {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+@keyframes unoBlast {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(-14deg); }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(5deg); }
+  70% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-2deg); }
+  100% { opacity: 0; transform: translate(-50%, -58%) scale(1.35) rotate(0deg); }
+}
+@keyframes fxBadge {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  20% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  75% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -70%) scale(0.9); }
+}
+.animate-pop { animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-shake { animation: shakeX 0.34s ease-in-out; }
+.animate-uno-blast { animation: unoBlast 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.animate-fx-badge { animation: fxBadge 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes eventBanner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6) rotate(-4deg); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1.06) rotate(1deg); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -60%) scale(0.95); }
+}
+.animate-event-banner { animation: eventBanner 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+.game-btn { transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1); }
+.game-btn:hover { transform: translateY(-2px); }
+.game-btn:active { transform: translateY(1px) scale(0.97); }
+
+/* ------------------------------------------------------------------ */
+/* Emotes                                                              */
+/* ------------------------------------------------------------------ */
+.emote-bubble {
+  position: fixed;
+  z-index: 55;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 0;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+.emote-bubble.emote-visible { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+.emote-bubble.emote-exit { transform: translate(-50%, -62%) scale(0.7); opacity: 0; }
+.emote-card-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 8px 5px;
+  border-radius: 20px;
+  /* Fix (perf): solid translucent background instead of backdrop-filter. */
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 18px rgba(253, 224, 71, 0.16);
+}
+
+@keyframes emoteHappy { 0%, 100% { transform: translateY(0) scale(1); } 35% { transform: translateY(-7px) scale(1.06); } 65% { transform: translateY(1px) scale(0.97); } }
+@keyframes emoteLaugh { 0%, 100% { transform: rotate(0) translateY(0); } 20% { transform: rotate(-7deg) translateY(-3px); } 40% { transform: rotate(7deg); } 60% { transform: rotate(-6deg) translateY(-3px); } 80% { transform: rotate(5deg); } }
+@keyframes emoteCry { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px) scale(0.98); } }
+@keyframes emoteTearFall { 0% { transform: translateY(0); opacity: 0.95; } 100% { transform: translateY(10px); opacity: 0; } }
+@keyframes emoteAngry { 0%, 100% { transform: translateX(0) scale(1); } 15% { transform: translateX(-4px) rotate(-3deg) scale(1.05); } 30% { transform: translateX(4px) rotate(3deg) scale(1.05); } 45% { transform: translateX(-4px) rotate(-2deg) scale(1.04); } 60% { transform: translateX(4px) rotate(2deg) scale(1.04); } 75% { transform: translateX(-2px); } }
+@keyframes emoteSurprised { 0% { transform: scale(0.75); } 45% { transform: scale(1.16); } 70% { transform: scale(0.95); } 100% { transform: scale(1); } }
+@keyframes emoteThink { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-5px) rotate(3deg); } }
+@keyframes emoteCool { 0% { transform: rotate(-10deg) scale(0.92); } 50% { transform: rotate(5deg) scale(1.05); } 100% { transform: rotate(2deg) scale(1); } }
+@keyframes emoteLove { 0%, 100% { transform: scale(1); } 25% { transform: scale(1.12); } 45% { transform: scale(0.98); } 65% { transform: scale(1.09); } }
+@keyframes emoteFloatUp { 0% { transform: translateY(4px) scale(0.7); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateY(-12px) scale(1.05); opacity: 0; } }
+@keyframes emoteClap { 0%, 100% { transform: scale(1) rotate(0); } 25% { transform: scale(1.1) rotate(-5deg); } 50% { transform: scale(0.96) rotate(5deg); } 75% { transform: scale(1.08) rotate(-3deg); } }
+@keyframes emoteSleepy { 0%, 100% { transform: translateY(0) rotate(-3deg); opacity: 0.95; } 50% { transform: translateY(-4px) rotate(3deg); opacity: 0.8; } }
+@keyframes emoteFacepalm { 0%, 100% { transform: rotate(0) translateY(0); } 35% { transform: rotate(-8deg) translateY(3px); } 70% { transform: rotate(-5deg) translateY(2px); } }
+@keyframes emoteGG { 0%, 100% { transform: scale(1) rotate(0); } 30% { transform: scale(1.14) rotate(-4deg); } 60% { transform: scale(1.06) rotate(4deg); } }
+
+.anim-emote-happy { animation: emoteHappy 0.85s ease-in-out infinite; }
+.anim-emote-laughing { animation: emoteLaugh 0.65s ease-in-out infinite; }
+.anim-emote-crying { animation: emoteCry 1.1s ease-in-out infinite; }
+.anim-emote-angry { animation: emoteAngry 0.45s ease-in-out infinite; }
+.anim-emote-surprised { animation: emoteSurprised 0.7s cubic-bezier(0.22, 1, 0.36, 1) 1; }
+.anim-emote-thinking { animation: emoteThink 1.4s ease-in-out infinite; }
+.anim-emote-cool { animation: emoteCool 0.9s ease-out forwards; }
+.anim-emote-love { animation: emoteLove 0.95s ease-in-out infinite; }
+.anim-emote-clapping { animation: emoteClap 0.6s ease-in-out infinite; }
+.anim-emote-sleepy { animation: emoteSleepy 1.8s ease-in-out infinite; }
+.anim-emote-facepalm { animation: emoteFacepalm 1.1s ease-in-out infinite; }
+.anim-emote-gg { animation: emoteGG 0.9s ease-in-out infinite; }
+.svg-tear { animation: emoteTearFall 0.9s ease-in infinite; }
+.svg-float-up { animation: emoteFloatUp 1.3s ease-out infinite; }
+
+.emote-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  width: 288px;
+  max-width: calc(100vw - 24px);
+  background: rgba(15, 23, 42, 0.97);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  padding: 10px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
+  z-index: 60;
+  transform-origin: bottom right;
+  animation: popIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.emote-pick-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.emote-pick-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(253, 224, 71, 0.45); transform: scale(1.08); }
+.emote-pick-btn:active { transform: scale(0.95); }
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion                                                      */
+/* ------------------------------------------------------------------ */
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
