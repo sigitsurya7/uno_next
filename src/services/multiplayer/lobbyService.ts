@@ -1,6 +1,6 @@
 'use client';
 
-import { createRound, normalizeConfig, type EngineResult, type GameAction, type GameConfig, type GameEffect, type GameState } from '@/engine';
+import { createRound, normalizeConfig, type GameAction, type GameConfig, type GameEffect, type GameState } from '@/engine';
 import { profileStore, regenerateSessionId } from '@/store/appStores';
 import { lobbyStore } from '@/store/gameStores';
 import { STORAGE_KEYS, readJSON, readString, removeKey, writeJSON, writeString } from '@/services/storage';
@@ -10,7 +10,7 @@ import type { GameHooks, MultiplayerBackend, Result } from './types';
 import type { LobbySummary } from './wire';
 import {
   CHANNEL_NAME, HEARTBEAT_MS, LOBBY_STALE_MS, PEER_TIMEOUT_MS,
-  type Intent, type Lobby, type LobbyPlayer, type NetMessage, type RejectError
+  type Intent, type Lobby, type NetMessage, type RejectError
 } from './protocol';
 
 /**
