@@ -8,6 +8,9 @@ import { gameStore, visualStore } from '@/store/gameStores';
 import { actions } from '@/services/gameSession';
 import { useGameSelector, useMyId } from '@/hooks/useGameView';
 import { UnoCard } from '../cards/UnoCard';
+import { Icon } from '../shared/Icon';
+import { useT } from '@/localization';
+import { useCardInfoHandlers } from './CardInfo';
 
 type CardState = 'playable' | 'unplayable' | 'selected' | 'companion';
 
@@ -36,6 +39,7 @@ const HandCard = memo(function HandCard({ card, state, order, index, onTap }: {
 
   const interactive = state !== 'unplayable';
   const cls = state === 'unplayable' ? 'unplayable' : 'playable';
+  const info = useCardInfoHandlers(card, 'hand');
   return (
     <div className={`relative hand-card shrink-0 transition-transform ${state === 'selected' ? '-translate-y-5' : ''}`} style={{ zIndex: index + 1 }}>
       <UnoCard
@@ -52,7 +56,13 @@ const HandCard = memo(function HandCard({ card, state, order, index, onTap }: {
         aria-pressed={state === 'selected'}
         draggable={state === 'playable'}
         onDragStart={e => e.dataTransfer.setData('text/plain', card.id)}
-        onClick={() => onTap(card)}
+        onPointerEnter={info.onPointerEnter}
+        onPointerLeave={info.onPointerLeave}
+        onPointerDown={info.onPointerDown}
+        onPointerUp={info.onPointerUp}
+        onPointerCancel={info.onPointerCancel}
+        onContextMenu={info.onContextMenu}
+        onClick={() => { if (!info.consumeClick()) onTap(card); }}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTap(card); } }}
       />
       {order > 0 && (
@@ -157,12 +167,52 @@ export function LocalHand() {
     return () => window.removeEventListener('resize', fit);
   }, [cards.length]);
 
+  // Big hands: arrow buttons, a thick scrollbar and the mouse wheel move the row sideways.
+  const t = useT();
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row) return;
+    const update = () => setEdges({ left: row.scrollLeft > 4, right: row.scrollLeft + row.clientWidth < row.scrollWidth - 4 });
+    const wheel = (e: WheelEvent) => {
+      if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      row.scrollLeft += e.deltaY;
+    };
+    update();
+    row.addEventListener('scroll', update, { passive: true });
+    row.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('resize', update);
+    return () => { row.removeEventListener('scroll', update); row.removeEventListener('wheel', wheel); window.removeEventListener('resize', update); };
+  }, [cards.length, overlap]);
+  const page = (dir: 1 | -1) => rowRef.current?.scrollBy({ left: dir * rowRef.current.clientWidth * 0.8, behavior: 'smooth' });
+  const toggleSort = () => settingsStore.setState(s => ({ ...s, autoSortHand: !s.autoSortHand }));
+
   return (
+    <div className="relative max-w-6xl mx-auto">
+    <div className="absolute right-3 top-1 z-[60] flex items-center gap-1.5">
+      <button type="button" data-testid="sort-hand" onClick={toggleSort} aria-pressed={autoSort}
+        className={`h-7 px-2.5 rounded-full text-[11px] font-bold border transition ${autoSort ? 'bg-yellow-400 text-slate-950 border-yellow-300' : 'bg-black/40 text-slate-200 border-white/15'}`}>
+        {t('sortHandBtn')}
+      </button>
+    </div>
+    {edges.left && (
+      <button type="button" data-testid="hand-scroll-left" onClick={() => page(-1)} aria-label={t('scrollLeft')}
+        className="absolute left-0 top-1/2 -translate-y-1/3 z-[60] w-9 h-14 rounded-r-2xl bg-black/65 border border-white/15 text-yellow-300 font-extrabold text-xl flex items-center justify-center shadow-lg">
+        <Icon name="arrow-left" size={18} />
+      </button>
+    )}
+    {edges.right && (
+      <button type="button" data-testid="hand-scroll-right" onClick={() => page(1)} aria-label={t('scrollRight')}
+        className="absolute right-0 top-1/2 -translate-y-1/3 z-[60] w-9 h-14 rounded-l-2xl bg-black/65 border border-white/15 text-yellow-300 font-extrabold text-xl flex items-center justify-center shadow-lg">
+        <Icon name="arrow-left" size={18} className="rotate-180" />
+      </button>
+    )}
     <div
       ref={rowRef}
       data-anchor="local-hand"
       data-testid="local-hand"
-      className={`hand-scroll flex items-end ${fits ? 'justify-center' : 'justify-start'} overflow-x-auto pt-8 pb-1.5 px-4 max-w-6xl mx-auto min-h-[130px]`}
+      className={`hand-scroll flex items-end ${fits ? 'justify-center' : 'justify-start'} overflow-x-auto pt-8 pb-2 px-4 min-h-[130px]`}
       style={overlap !== null ? { ['--hand-overlap' as string]: `${overlap}px` } : undefined}
     >
       {cards.map((c, i) => {
@@ -175,6 +225,7 @@ export function LocalHand() {
         }
         return <HandCard key={c.id} card={c} index={i} order={order} state={state} onTap={onTap} />;
       })}
+    </div>
     </div>
   );
 }

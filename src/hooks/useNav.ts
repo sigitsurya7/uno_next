@@ -12,7 +12,9 @@ export type AppRoute =
   | '/lobby/room'
   | '/game'
   | '/stats'
-  | '/settings';
+  | '/settings'
+  | '/capsa'
+  | '/capsa/play';
 
 let globalNavigate: ((to: AppRoute) => void) | null = null;
 

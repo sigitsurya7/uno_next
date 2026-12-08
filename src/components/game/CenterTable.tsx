@@ -12,6 +12,18 @@ import { COLOR_HEX } from '../cards/cardMarkup';
 import { UnoCard } from '../cards/UnoCard';
 import { Icon } from '../shared/Icon';
 import type { Card } from '@/engine';
+import { useCardInfoHandlers } from './CardInfo';
+
+/** Top of the discard pile: hover / hold it to see what it does. */
+function PileTopCard({ card }: { card: Card }) {
+  const info = useCardInfoHandlers(card, 'pile');
+  return (
+    <div onPointerEnter={info.onPointerEnter} onPointerLeave={info.onPointerLeave} onPointerDown={info.onPointerDown}
+      onPointerUp={info.onPointerUp} onPointerCancel={info.onPointerCancel} onContextMenu={info.onContextMenu}>
+      <UnoCard card={card} />
+    </div>
+  );
+}
 
 /** Stable pseudo-random tilt per card id (original hashCardRotation). */
 function tilt(id: string): number {
@@ -57,7 +69,7 @@ const DiscardPile = memo(function DiscardPile() {
           const isTop = idx === stack.length - 1;
           return (
             <div key={c.id} className={isTop ? 'relative z-10' : 'absolute inset-0 opacity-80 pointer-events-none'} style={{ transform: `rotate(${tilt(c.id)}deg)` }} data-top-card={isTop ? c.id : undefined}>
-              <UnoCard card={c} />
+              {isTop ? <PileTopCard card={c} /> : <UnoCard card={c} />}
             </div>
           );
         })

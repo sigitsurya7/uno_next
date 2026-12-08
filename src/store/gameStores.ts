@@ -57,3 +57,13 @@ export interface LobbyStoreState {
   publicLobbies: LobbySummary[];
 }
 export const lobbyStore = createStore<LobbyStoreState>({ lobby: null, publicLobbies: [] });
+
+/** Card explanation popover (hover on desktop, long-press on phones). */
+export interface CardInfoState {
+  card: Card | null;
+  /** Screen rect of the card the popover points at. */
+  rect: { left: number; top: number; width: number } | null;
+  /** 'hand' cards get a playability line; 'pile' is the top card. */
+  source: 'hand' | 'pile';
+}
+export const cardInfoStore = createStore<CardInfoState>({ card: null, rect: null, source: 'hand' });

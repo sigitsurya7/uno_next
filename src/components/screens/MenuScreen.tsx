@@ -15,6 +15,7 @@ const ITEMS: { id: string; icon: IconName; title: TranslationKey; desc: Translat
   { id: 'create', icon: 'plus-circle', title: 'menuCreateLobby', desc: 'menuCreateLobbyDesc', grad: 'from-blue-600/90 to-indigo-700/90 border-blue-400/40', to: '/lobby/create' },
   { id: 'join', icon: 'log-in', title: 'menuJoinLobby', desc: 'menuJoinLobbyDesc', grad: 'from-emerald-600/90 to-teal-700/90 border-emerald-400/40', to: '/lobby/join' },
   { id: 'bots', icon: 'bot', title: 'menuBots', desc: 'menuBotsDesc', grad: 'from-amber-500/90 to-orange-600/90 border-yellow-300/40', to: '/bots' },
+  { id: 'capsa', icon: 'layers', title: 'menuCapsa', desc: 'menuCapsaDesc', grad: 'from-cyan-600/90 to-sky-800/90 border-cyan-300/40', to: '/capsa' },
   { id: 'stats', icon: 'bar-chart-3', title: 'menuStats', desc: 'menuStatsDesc', grad: 'from-violet-600/90 to-purple-700/90 border-violet-400/40', to: '/stats' },
   { id: 'settings', icon: 'settings', title: 'menuSettings', desc: 'menuSettingsDesc', grad: 'from-slate-700/90 to-slate-800/90 border-white/20', to: '/settings' }
 ];

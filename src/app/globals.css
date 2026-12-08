@@ -125,8 +125,13 @@ html, body {
 .hand-card:first-child { margin-left: 0; }
 .hand-card-enter { animation: handCardIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-.hand-scroll::-webkit-scrollbar { height: 6px; }
-.hand-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
+/* Thick, easy-to-grab scrollbar for big hands. */
+.hand-scroll { scrollbar-width: auto; scrollbar-color: #facc15 rgba(0, 0, 0, 0.35); }
+.hand-scroll::-webkit-scrollbar { height: 14px; }
+.hand-scroll::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.35); border-radius: 999px; margin: 0 40px; }
+.hand-scroll::-webkit-scrollbar-thumb { background: #facc15; border-radius: 999px; border: 3px solid rgba(0, 0, 0, 0.35); min-width: 64px; }
+.hand-scroll::-webkit-scrollbar-thumb:hover { background: #fde047; }
+@media (pointer: coarse) { .hand-scroll::-webkit-scrollbar { height: 8px; } }
 
 /* ------------------------------------------------------------------ */
 /* Seats                                                               */

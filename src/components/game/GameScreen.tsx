@@ -17,6 +17,7 @@ import { TopHud } from './TopHud';
 import { DealerPickPanel } from './DealerPickPanel';
 import { ChallengeResultPanel } from './ChallengeResultPanel';
 import { TurnCue } from './TurnCue';
+import { CardInfo } from './CardInfo';
 import { EventStrip } from './EventStrip';
 import { QuizPanel } from '../quiz/QuizPanel';
 
@@ -56,6 +57,7 @@ export function GameScreen() {
       <DealerPickPanel />
       <ChallengeResultPanel />
       <TurnCue />
+      <CardInfo />
       {settingsOpen && (
         <Modal onClose={() => setSettingsOpen(false)} labelledBy="ingame-settings">
           <div className="flex items-center justify-between mb-3">

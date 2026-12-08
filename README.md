@@ -149,3 +149,16 @@ touches the authoritative `GameState`.
 
 See `docs/PHASE-0-AUDIT.md` (audit) and `docs/MIGRATION-REPORT.md` (what changed,
 test results, limitations).
+
+
+## Capsa Susun (vs bots)
+
+Menu > Capsa Susun. 2-4 players, 13 cards each, arranged into front (3), middle (5) and back (5);
+back >= middle >= front or the hand is dead. Rows are compared with every opponent (+1/-1),
+a 3-row sweep doubles, bonuses for strong rows, special hands (Dragon +13, six pairs / three
+flushes / three straights +3) win outright. Everyone starts with 1000 play chips (no real money),
+1 point = 10 chips; whoever runs out leaves the table. 60 s to arrange (tap two cards to swap,
+"Arrange for me"), rows revealed one by one. Engine in `src/games/capsa` (pure, tested).
+
+UNO card explanations: hover a card (desktop) or hold it (phone). Big hands get arrow buttons,
+a thick scrollbar, mouse-wheel scrolling and a Sort toggle.
