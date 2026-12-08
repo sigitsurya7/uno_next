@@ -100,6 +100,8 @@ export const id: Record<TranslationKey, string> = {
   evGameStart: 'Permainan dimulai! Warna aktif: {color}.',
   evPlayed: '{actor} memainkan {card}.',
   evSkip: '{actor} melewati giliran {target}!',
+  evAgainSkip: 'Tinggal 2 pemain: Skip dari {actor} melewati {target}, jadi {actor} jalan lagi.',
+  evAgainReverse: 'Tinggal 2 pemain: Reverse sama dengan Skip, jadi {actor} jalan lagi.',
   evReverse: '{actor} membalik arah giliran!',
   evDraw2: '{actor} memberi {target} +{count} kartu!',
   evWild: '{actor} mengganti warna menjadi {color}.',
@@ -296,7 +298,7 @@ export const id: Record<TranslationKey, string> = {
   quizLabel: 'Kuis Dealer',
   quizDesc: 'Saat membagikan kartu, dealer menjawab hingga 3 soal (matematika atau trivia Nusantara): +7 / +5 / +3 jika benar, penalti jika salah tiga kali.',
   eventsLabel: 'Event Nusantara',
-  eventsDesc: 'Event untuk seluruh meja setiap 4 putaran, berlangsung 1 putaran: Gempa, Banjir, Mudik, Pasar Malam, Kemarau.',
+  eventsDesc: 'Event untuk seluruh meja setelah 3-10 putaran (acak), berlangsung 1 putaran: Gempa, Banjir, Mudik, Pasar Malam, Kemarau.',
   event_gempa: 'Gempa',
   event_banjir: 'Banjir',
   event_mudik: 'Mudik',
@@ -355,7 +357,9 @@ export const id: Record<TranslationKey, string> = {
   eventRule_mudik: 'Mudik: arah giliran sekarang berbalik.',
   eventRule_pasarMalam: 'Pasar Malam: semua pemain baru saja menjual kartu angka terbesarnya.',
   eventRule_kemarau: 'Kemarau: hanya warna aktif yang boleh dimainkan. Wild dilarang, angka/simbol sama tidak berlaku.',
-  eventHowItWorks: 'Event datang setiap 4 putaran dan berlangsung 1 putaran.',
+  eventHowItWorks: 'Event datang setelah 3-10 putaran (acak) dan berlangsung 1 putaran.',
+  stackCaption: '{actor} menumpuk',
+  stackCaptionYou: 'Kamu menumpuk',
   yourTurnCue: 'Giliranmu!',
   versionNote: 'Versi Next.js'
 };

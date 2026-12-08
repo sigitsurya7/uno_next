@@ -294,6 +294,33 @@ export function runEngineSelfTests(): SelfTestResult[] {
     return !r.ok && r.error === 'errNoMatch' ? true : 'first card must match';
   });
 
+  test('Stacking: Skips never send the turn back to whoever played them (3+ players); 2 players = go again', () => {
+    for (const n of [3, 4]) {
+      const s = scenario(n, { hands: { 0: [act('s1', 'red', 'skip'), act('s2', 'blue', 'skip'), act('s3', 'green', 'skip'), num('x', 'green', 1)] } });
+      s.config.stacking = true;
+      const r = run(s, { type: 'PLAY_CARDS', playerId: 'p0', cardIds: ['s1', 's2', 's3'] });
+      if (r.currentPlayerIndex === 0) return `${n} players: turn came back to the player`;
+      if (r.currentPlayerIndex !== n - 1) return `${n} players: skips -> ${r.currentPlayerIndex}`;
+    }
+    const two = scenario(2, { hands: { 0: [act('s1', 'red', 'skip'), act('s2', 'blue', 'skip'), num('x', 'green', 1)] } });
+    two.config.stacking = true;
+    const t2 = run(two, { type: 'PLAY_CARDS', playerId: 'p0', cardIds: ['s1', 's2'] });
+    if (t2.currentPlayerIndex !== 0 || t2.lastEvent?.key !== 'evAgainSkip') return '2 players: should go again with an explanation';
+    return true;
+  });
+
+  test('Pasar Malam: sold cards go under the whole discard pile, the visible top stays the same', () => {
+    const s = scenario(3, { top: num('t', 'red', 9), hands: { 0: [num('a', 'red', 7), num('a2', 'red', 2)], 1: [num('b', 'blue', 8), num('b2', 'blue', 1)], 2: [num('c', 'green', 6), num('c2', 'red', 3)] } });
+    s.config.events = true;
+    s.eventCountdown = 1;
+    const pickPasar = () => 3 / 5 + 0.01; // EVENTS[3] = pasarMalam
+    const r = applyAction(s, { type: 'PLAY_CARD', playerId: 'p0', cardId: 'a' }, { rand: pickPasar });
+    if (!r.ok || r.state.lastNusantara !== 'pasarMalam') return `event ${r.ok ? r.state.lastNusantara : r.error}`;
+    const pile = r.state.discardPile;
+    if (pile[pile.length - 1].id !== 'a' || pile[pile.length - 2].id !== 't') return `top of pile changed: ${pile.slice(-3).map(c => c.id).join(',')}`;
+    return pile.slice(0, 2).some(c => c.id === 'b' || c.id === 'c') ? true : 'sold cards not at the bottom';
+  });
+
   test('Stacking: two Skips jump two players; two Reverses keep direction', () => {
     const s = scenario(5, { hands: { 0: [act('s1', 'red', 'skip'), act('s2', 'blue', 'skip'), num('x', 'green', 1)] } });
     s.config.stacking = true;
@@ -461,14 +488,14 @@ export function runEngineSelfTests(): SelfTestResult[] {
     return !blue2.ok && blue2.error === 'errNoMatch' ? true : 'kemarau allowed a number match';
   });
 
-  test('Nusantara events: one every 4 laps, each stays on for one lap, never twice in a row', () => {
-    const s = scenario(3, { hands: { 0: Array.from({ length: 30 }, (_, i) => num(`x${i}`, 'red', 5)), 1: Array.from({ length: 30 }, (_, i) => num(`y${i}`, 'red', 5)), 2: Array.from({ length: 30 }, (_, i) => num(`z${i}`, 'red', 5)) } });
+  test('Nusantara events: random 3-10 laps apart, each stays on for one lap, never twice in a row', () => {
+    const s = scenario(3, { hands: { 0: Array.from({ length: 60 }, (_, i) => num(`x${i}`, 'red', 5)), 1: Array.from({ length: 60 }, (_, i) => num(`y${i}`, 'red', 5)), 2: Array.from({ length: 60 }, (_, i) => num(`z${i}`, 'red', 5)) } });
     s.config.events = true;
     s.eventCountdown = 4 * 3;
     let st = s;
     const startedAt: number[] = [];
     const kinds: string[] = [];
-    for (let turn = 1; turn <= 36; turn++) {
+    for (let turn = 1; turn <= 110; turn++) {
       const actor = st.players[st.currentPlayerIndex];
       const card = actor.hand.find(c => c.color === st.activeColor || c.value === 5) ?? actor.hand[0];
       const r = applyAction(st, { type: 'PLAY_CARD', playerId: actor.id, cardId: card.id }, { rand: seededRandom(turn) });
@@ -479,10 +506,13 @@ export function runEngineSelfTests(): SelfTestResult[] {
       st.activeColor = 'red';
       for (const p of st.players) p.hand = p.hand.map(c => ({ ...c, color: 'red' as const, type: 'number' as const, value: 5 }));
     }
-    // Lap = 3 turns: first event after 4 laps (turn 12), active for 1 lap, next 4 laps after it started.
+    // Lap = 3 turns: the first one is due at turn 12 here; after that the gaps are random 3-10 laps.
     if (startedAt[0] !== 12) return `first event at turn ${startedAt[0]}`;
-    if (startedAt[1] !== 24 || startedAt[2] !== 36) return `events at ${startedAt.join(',')}`;
-    if (kinds[0] === kinds[1] || kinds[1] === kinds[2]) return 'same event twice in a row';
+    if (startedAt.length < 4) return `too few events: ${startedAt.join(',')}`;
+    const gaps = startedAt.slice(1).map((t, i) => t - startedAt[i]);
+    if (gaps.some(g => g < 9 || g > 30)) return `gaps ${gaps.join(',')}`;
+    if (new Set(gaps).size < 2) return `gaps not random: ${gaps.join(',')}`;
+    if (kinds.some((k, i) => i > 0 && k === kinds[i - 1])) return 'same event twice in a row';
     return true;
   });
 
@@ -573,11 +603,18 @@ export function runEngineSelfTests(): SelfTestResult[] {
           const u = applyAction(state, { type: 'CALL_UNO', playerId: actor }, { rand });
           if (u.ok) state = u.state;
         }
+        const prevState = state;
         const r = applyAction(state, d.action, { rand });
         if (!r.ok) return `game ${g}: ${d.action.type} rejected (${r.error})`;
         state = r.state;
         if (countAllCards(state) !== total) return `game ${g}: card count changed`;
         const running = state.phase !== 'round_over' && state.phase !== 'match_over';
+        // Stacked Skips must never give the turn straight back to the player (3+ players in).
+        const act0 = d.action as { type: string; cardIds?: string[] };
+        if (act0.type === 'PLAY_CARDS' && running && state.phase === 'playing' && !state.pendingAction && state.players.filter(p => !p.eliminated).length >= 3) {
+          const played = prevState.players.find(p => p.id === d.action.playerId)?.hand.find(c => c.id === act0.cardIds![0]);
+          if (played?.type === 'skip' && actingPlayerId(state) === d.action.playerId) return `game ${g}: skip stack looped back to ${d.action.playerId}`;
+        }
         // A last-card Wild +4 legitimately waits for its color / challenge with an empty hand.
         const pend = state.pendingAction;
         const winningW4 = (pend?.type === 'wild4' || pend?.type === 'challenge_wild4') && pend.isWinningPlay;

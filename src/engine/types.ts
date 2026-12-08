@@ -241,7 +241,9 @@ export type LogKey =
   | 'evQuizFailed'
   | 'evTimeout'
   | 'evEliminated'
-  | 'evEvent';
+  | 'evEvent'
+  | 'evAgainSkip'
+  | 'evAgainReverse';
 
 export interface LogEvent {
   key: LogKey;

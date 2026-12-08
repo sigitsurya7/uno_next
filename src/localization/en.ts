@@ -98,6 +98,8 @@ export const en = {
   evGameStart: 'Match started! Active color: {color}.',
   evPlayed: '{actor} played {card}.',
   evSkip: '{actor} skipped {target}!',
+  evAgainSkip: 'Only 2 players left: {actor}\'s Skip skips {target}, so {actor} goes again.',
+  evAgainReverse: 'Only 2 players left: Reverse works like Skip, so {actor} goes again.',
   evReverse: '{actor} reversed the direction!',
   evDraw2: '{actor} hit {target} with +{count}!',
   evWild: '{actor} switched color to {color}.',
@@ -295,7 +297,7 @@ export const en = {
   quizLabel: 'Dealer Quiz',
   quizDesc: 'While dealing, the dealer answers up to 3 questions (math or Nusantara trivia): +7 / +5 / +3 for a right answer, a penalty after three misses.',
   eventsLabel: 'Nusantara Events',
-  eventsDesc: 'A table-wide event every 4 laps, lasting 1 lap: Earthquake, Flood, Homecoming, Night Market, Drought.',
+  eventsDesc: 'A table-wide event after a random 3-10 laps, lasting 1 lap: Earthquake, Flood, Homecoming, Night Market, Drought.',
   event_gempa: 'Earthquake',
   event_banjir: 'Flood',
   event_mudik: 'Homecoming',
@@ -354,7 +356,9 @@ export const en = {
   eventRule_mudik: 'Homecoming: play now goes the other way.',
   eventRule_pasarMalam: 'Night market: everyone just sold their biggest number card.',
   eventRule_kemarau: 'Drought: only the active color may be played. No wilds, no number or symbol matches.',
-  eventHowItWorks: 'An event comes every 4 laps and stays for 1 lap.',
+  eventHowItWorks: 'An event comes after a random 3-10 laps and stays for 1 lap.',
+  stackCaption: '{actor} stacks',
+  stackCaptionYou: 'You stack',
   yourTurnCue: 'Your turn!',
   versionNote: 'Next.js rebuild'
 } as const;

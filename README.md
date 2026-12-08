@@ -46,11 +46,16 @@ npm run check        # all of the above
   7 / 14 / 28 points (Normal / Extreme / Super Extreme). Bots answer about 70% correctly.
   The answer key never leaves the server in online rooms.
 - **Nusantara events** (checkbox; off by default in Normal, on in Extreme modes): one event
-  every 4 laps of turns, never the same one twice in a row; it stays for 1 lap with a
+  after a random 3-10 laps of turns, never the same one twice in a row; it stays for 1 lap with a
   colored table and a strip explaining it (and a "next event in N laps" pill otherwise). Gempa
   (hands pass to the next player), Banjir (everyone draws 2), Mudik (direction flips),
   Pasar Malam (everyone discards their highest number card), Kemarau (only the active
   color can be played for one lap).
+- **Stacked plays** land card by card (each one stays on the pile before the next flies)
+  with a caption such as "Nova stacks: Green 8 -> Blue 8"; the first card must match the
+  pile and the last card sets the color. Stacked Skips never send the turn back to the
+  player who played them (3+ players); with 2 players left, Skip / Reverse mean "go again"
+  and the log says why.
 - **Wild +4 challenge result**: everyone sees who was right and why (the old color, the
   penalty, and the challenged player's cards of that color as proof when the bluff is caught).
 - **Extreme rules** (each one a checkbox in setup, all on by default; Normal has none):

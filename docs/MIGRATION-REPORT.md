@@ -196,7 +196,7 @@ server; its Next.js integration is the standard custom-server API and needs one 
 
 - First dealer: players pick face-down cards (`PICK_DEALER_CARD`, `state.dealerPick`), reveal,
   tie re-pick, then the deal; no quiz in that round. Redacted online until the flip.
-- Nusantara events: deterministic schedule (`eventCountdown`, every 4 laps), `activeEvent` for
+- Nusantara events: schedule via `eventCountdown` (now a random 3-10 laps, see update 5), `activeEvent` for
   1 lap, no repeats; table tint + `EventStrip`.
 - `lastChallenge` + `ChallengeResultPanel`; turn clock paused for it.
 - Bot pacing `botThinkMs` (shared by host tab and server); `turnTimerFor` (relaxed vs bots);
@@ -206,3 +206,17 @@ server; its Next.js integration is the standard custom-server API and needs one 
 - Tests: 41 pass (new: event schedule, dealer pick, challenge result, timer, online pick).
   Browser runs at 360x740 and 390x844 (4/6/10 players), two-device online, same-browser
   multiplayer: 0 page errors, no horizontal overflow.
+
+
+## Update 5 (2026-12-08): stacking fixes
+
+- Bug: with 3 players a stack of 2 Skips jumped both opponents and gave the turn back to
+  the same player (265 times in 300 simulated 3-bot rounds). Skips now jump at most
+  (players - 2); with 2 players left Skip/Reverse = go again, explained in the log.
+- Pasar Malam puts sold cards at the bottom of the discard pile (the visible top 3 cards
+  are always the real play order).
+- Stacked plays animate card by card (`visualStore.landed`, `stackShow` caption);
+  bots end a stack on the color they hold most of.
+- Nusantara events: random 3-10 laps between events.
+- Tests: skip cap, Pasar Malam pile order, random event gaps, and a simulation check that a
+  Skip stack never loops back with 3+ players.

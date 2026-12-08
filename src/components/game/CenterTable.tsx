@@ -1,10 +1,10 @@
 'use client';
 
-import { memo, useState, type DragEvent } from 'react';
+import { memo, useEffect, useState, type DragEvent } from 'react';
 import { useStore } from '@/store/createStore';
 import { gameStore, visualStore } from '@/store/gameStores';
 import { profileStore } from '@/store/appStores';
-import { colorName, useLang, useT } from '@/localization';
+import { cardLabel, colorName, useLang, useT } from '@/localization';
 import { actions, skipDeal } from '@/services/gameSession';
 import { audio } from '@/services/audio';
 import { useBusy, useDealing, useGameSelector, isMyTurnToPlay } from '@/hooks/useGameView';
@@ -26,7 +26,10 @@ function tilt(id: string): number {
  */
 const DiscardPile = memo(function DiscardPile() {
   const revealed = useStore(visualStore, v => v.discardRevealed);
-  const stack = useGameSelector(st => st.discardPile.slice(-3), (a, b) => a.length === b.length && a.every((c, i) => c.id === b[i].id));
+  const pile = useGameSelector(st => st.discardPile.slice(-3), (a, b) => a.length === b.length && a.every((c, i) => c.id === b[i].id));
+  // Cards that already landed during a play animation show on top until the state commits.
+  const landed = useStore(visualStore, v => v.landed);
+  const stack = pile ? [...pile.filter(c => !landed.some(l => l.id === c.id)), ...landed].slice(-3) : pile;
   const [over, setOver] = useState(false);
   // Drag-and-drop onto the discard pile (original behaviour); the engine still validates.
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -115,6 +118,7 @@ export function CenterTable() {
 
   return (
     <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-20">
+      <StackCaption />
       <div
         className="relative flex items-center justify-center gap-4 sm:gap-9 p-3.5 sm:p-7 rounded-full border-4 bg-black/20 transition-colors duration-300"
         style={{ borderColor: hex, boxShadow: `0 0 42px ${hex}55, inset 0 0 28px ${hex}25` }}
@@ -152,6 +156,39 @@ export function CenterTable() {
         </div>
       </div>
       <ActionBar />
+    </div>
+  );
+}
+
+/** Names a stacked play card by card ("Nova stacks: 8 Green → 8 Blue") while it lands. */
+function StackCaption() {
+  const t = useT();
+  const lang = useLang();
+  const show = useStore(visualStore, v => v.stackShow);
+  const names = useGameSelector((st, myId) => ({ myId, players: st.players.map(p => `${p.id}\u0000${p.name}`).join('\u0001') }));
+  const [hiddenN, setHiddenN] = useState<number | null>(null);
+  useEffect(() => {
+    if (!show) return;
+    const n = show.n;
+    const timer = setTimeout(() => setHiddenN(n), 1200 + show.cards.length * 650);
+    return () => clearTimeout(timer);
+  }, [show]);
+  if (!show || hiddenN === show.n || !names) return null;
+  const nameOf = new Map(names.players.split('\u0001').map(x => x.split('\u0000') as [string, string]));
+  const who = show.actorId === names.myId ? t('stackCaptionYou') : t('stackCaption', { actor: nameOf.get(show.actorId) ?? '' });
+  return (
+    <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 z-30 pointer-events-none" data-testid="stack-caption">
+      <div key={show.n} className="animate-pop flex items-center gap-1.5 whitespace-nowrap rounded-2xl bg-black/80 border border-yellow-400/60 px-3 py-1.5 shadow-xl">
+        <span className="text-[11px] sm:text-xs font-bold text-yellow-200">{who}</span>
+        {show.cards.map((c, i) => (
+          <span key={c.id} className="flex items-center gap-1.5">
+            {i > 0 && <span className="text-slate-400 text-xs font-bold" aria-hidden="true">→</span>}
+            <span className="px-1.5 py-0.5 rounded-md text-[11px] sm:text-xs font-extrabold text-white" style={{ background: c.color === 'wild' ? '#334155' : COLOR_HEX[c.color] }}>
+              {cardLabel(lang, c)}
+            </span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

@@ -155,8 +155,14 @@ export function stackCompanionIds(state: GameState, hand: readonly Card[], lead:
   return hand.filter(c => c.id !== lead.id && isStackGroup([lead, c])).map(c => c.id);
 }
 
-/** Nusantara events: one every 4 full laps of turns, each lasting one lap. */
-export const EVENT_EVERY_LAPS = 4;
+/** Nusantara events: the gap to the next one is random (3-10 full laps); each lasts one lap. */
+export const EVENT_MIN_LAPS = 3;
+export const EVENT_MAX_LAPS = 10;
+/** Turns until the next Nusantara event: a random 3-10 laps of the players still in. */
+export function nextEventGap(rand: () => number, players: number): number {
+  const laps = EVENT_MIN_LAPS + Math.floor(rand() * (EVENT_MAX_LAPS - EVENT_MIN_LAPS + 1));
+  return laps * Math.max(1, players);
+}
 /** Extra time added to every turn clock so card animations never eat into it. */
 export const TURN_GRACE_MS = 1200;
 /** Time everyone gets to read a challenge result before play goes on. */

@@ -93,7 +93,7 @@ function resetSession(): void {
   remoteQueue = Promise.resolve();
   fx.cancelAll();
   clearEmotes();
-  visualStore.replace({ dealing: null, visibleCounts: {}, discardRevealed: true, busy: false, flyingCardIds: [], selection: [], shake: null, revealing: false });
+  visualStore.replace({ dealing: null, visibleCounts: {}, discardRevealed: true, busy: false, flyingCardIds: [], selection: [], shake: null, revealing: false, landed: [], stackShow: null });
 }
 
 export async function leaveMatch(): Promise<void> {
@@ -190,6 +190,7 @@ export function skipDeal(): void {
 function commit(res: Extract<EngineResult, { ok: true }>): void {
   const before = current();
   gameStore.setState({ state: res.state });
+  visualStore.setState({ landed: [] });
   if (isOnline()) multiplayer.publishGame(res.state, res.effects);
   // The dealer was just picked: now the cards are really dealt.
   if (before && dealKeyOf(before) !== dealKeyOf(res.state)) {
@@ -349,13 +350,16 @@ async function applyRemote(incoming: GameState, effects: GameEffect[]): Promise<
 
   // Animate other players' plays from their seat before the card lands.
   const local = me();
+  const byActor = new Map<string, Card[]>();
   for (const e of effects) {
     if (e.kind !== 'play') continue;
     if (flownLocally.delete(e.card.id)) continue;
     if (e.actorId === local) continue;
-    await fx.flyCard({ from: fx.anchorRect(e.actorId, local), to: fx.pileRect('discard'), card: e.card, duration: 260, rotation: (Math.random() - 0.5) * 12 });
+    byActor.set(e.actorId, [...(byActor.get(e.actorId) ?? []), e.card]);
   }
+  for (const [actorId, cards] of byActor) await flyPlays(actorId, cards, () => fx.anchorRect(actorId, local));
   gameStore.setState({ state: incoming });
+  visualStore.setState({ landed: [] });
   void runEffects(incoming, effects);
   scheduleBots();
 }
@@ -420,6 +424,22 @@ export function scheduleBots(): void {
   botTimer = setTimeout(() => void runBotTurn(actor, version), botThinkMs(st, actor));
 }
 
+/**
+ * Plays cards onto the discard pile one after another: each card lands and stays
+ * visible before the next one flies, so a stack like 8 Green then 8 Blue reads
+ * clearly. Stacks also get a caption naming the cards in order.
+ */
+async function flyPlays(actorId: string, cards: Card[], from: (i: number) => fx.Rect): Promise<void> {
+  if (!cards.length) return;
+  const many = cards.length > 1;
+  if (many) visualStore.setState(v => ({ stackShow: { actorId, cards, n: (v.stackShow?.n ?? 0) + 1 } }));
+  for (let i = 0; i < cards.length; i++) {
+    await fx.flyCard({ from: from(i), to: fx.pileRect('discard'), card: cards[i], duration: many ? 360 : 250, rotation: (Math.random() - 0.5) * 10 });
+    visualStore.setState(v => ({ landed: [...v.landed, cards[i]] }));
+    if (many && i < cards.length - 1) await fx.wait(Math.round(260 * Math.max(0.3, fx.speedMultiplier())));
+  }
+}
+
 async function runBotTurn(botId: string, version: number): Promise<void> {
   botTimer = null;
   let st = current();
@@ -434,13 +454,11 @@ async function runBotTurn(botId: string, version: number): Promise<void> {
   }
   if (decision.action.type === 'PLAY_CARD' || decision.action.type === 'PLAY_CARDS') {
     const ids = decision.action.type === 'PLAY_CARD' ? [decision.action.cardId] : decision.action.cardIds;
-    for (const id of ids) {
-      const card = bot?.hand.find(c => c.id === id);
-      if (card) await fx.flyCard({ from: fx.anchorRect(botId, local), to: fx.pileRect('discard'), card, duration: 230, rotation: (Math.random() - 0.5) * 12 });
-    }
+    const cards = ids.map(id => bot?.hand.find(c => c.id === id)).filter((c): c is Card => !!c);
+    await flyPlays(botId, cards, () => fx.anchorRect(botId, local));
   }
   st = current();
-  if (!st || st.version !== version) { scheduleBots(); return; } // something changed during the flight
+  if (!st || st.version !== version) { visualStore.setState({ landed: [] }); scheduleBots(); return; } // something changed during the flight
 
   if (decision.callUnoFirst) {
     const u = applyAction(st, { type: 'CALL_UNO', playerId: botId }, { expectedVersion: st.version });
@@ -485,12 +503,7 @@ async function perform(action: GameAction, opts: { flights?: Flight[]; drawFligh
   visualStore.setState({ busy: true, flyingCardIds: flights.map(f => f.card.id) });
   try {
     if (flights.length) {
-      const all: Promise<void>[] = [];
-      for (let i = 0; i < flights.length; i++) {
-        all.push(fx.flyCard({ from: starts[i], to: fx.pileRect('discard'), card: flights[i].card, duration: 260, rotation: (Math.random() - 0.5) * 10 }));
-        if (i < flights.length - 1) await fx.wait(Math.round(110 * Math.max(0.3, fx.speedMultiplier())));
-      }
-      await Promise.all(all);
+      await flyPlays(me(), flights.map(f => f.card), i => starts[i]);
     } else if (opts.drawFlight) {
       await fx.flyCard({ from: fx.pileRect('draw'), to: fx.anchorRect(me(), me()), duration: 260 });
     }
@@ -514,7 +527,8 @@ async function perform(action: GameAction, opts: { flights?: Flight[]; drawFligh
     await remoteQueue;
     return true;
   } finally {
-    visualStore.setState({ busy: false, flyingCardIds: [] });
+    // Committed (the pile now holds the cards) or rejected: either way nothing is left mid-air.
+    visualStore.setState({ busy: false, flyingCardIds: [], landed: [] });
   }
 }
 

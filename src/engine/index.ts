@@ -4,7 +4,7 @@ export type { RandomFn } from './cards/deck';
 export {
   canPlayCard, topCard, wild4WasIllegal, INTENSITY, penaltyOf, failedChallengePenalty, isStackGroup, playableCardIds, stackCompanionIds,
   MODE_RULES, DEFAULT_EXTREME, rulesOf, violatesLastCard, turnTimerFor,
-  EVENT_EVERY_LAPS, TURN_GRACE_MS, CHALLENGE_PANEL_MS, DEALER_PICK_MS, DEALER_REVEAL_MS
+  EVENT_MIN_LAPS, EVENT_MAX_LAPS, nextEventGap, TURN_GRACE_MS, CHALLENGE_PANEL_MS, DEALER_PICK_MS, DEALER_REVEAL_MS
 } from './rules/rules';
 export type { ModeRules } from './rules/rules';
 export { nextIndex, actingPlayerId, activeCount, nextBotActor } from './turns/turns';

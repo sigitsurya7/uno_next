@@ -1,7 +1,7 @@
 'use client';
 
 import { createStore } from './createStore';
-import type { GameState } from '@/engine';
+import type { Card, GameState } from '@/engine';
 import type { Lobby } from '@/services/multiplayer/protocol';
 import type { LobbySummary } from '@/services/multiplayer/wire';
 
@@ -33,6 +33,10 @@ export interface VisualState {
   selection: string[];
   /** Monotonic counter used to restart the shake animation on a card. */
   shake: { cardId: string; n: number } | null;
+  /** Cards that already landed on the discard pile during a play animation, before the state commits. */
+  landed: Card[];
+  /** Stacked play being shown (who, which cards in order); n restarts the caption. */
+  stackShow: { actorId: string; cards: Card[]; n: number } | null;
 }
 export const visualStore = createStore<VisualState>({
   dealing: null,
@@ -42,7 +46,9 @@ export const visualStore = createStore<VisualState>({
   busy: false,
   flyingCardIds: [],
   selection: [],
-  shake: null
+  shake: null,
+  landed: [],
+  stackShow: null
 });
 
 /** Lobby room state as seen by this tab (host copy or last broadcast). */

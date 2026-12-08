@@ -86,8 +86,15 @@ export function decideBotMove(state: GameState, botId: string, rand: RandomFn = 
   const pool = (nonWild.length ? nonWild : playable).slice().sort((a, b) => cardPoints(b) - cardPoints(a));
   const lead = pool[0];
   if (state.config.stacking && rand() < 0.75) {
-    // Dump every card of the same number / action with it (lead card first, it is the playable one).
-    const group = trimForLastCard(state, bot, [lead, ...bot.hand.filter(c => c.id !== lead.id && isStackGroup([lead, c]))]);
+    // Dump every card of the same number / action with it. The lead card goes first (it is
+    // the one that matches the pile); the last card sets the new color, so finish on the
+    // color the bot holds most of afterwards.
+    const companions = bot.hand.filter(c => c.id !== lead.id && isStackGroup([lead, c]));
+    const groupIds = new Set([lead.id, ...companions.map(c => c.id)]);
+    const left = bot.hand.filter(c => !groupIds.has(c.id) && c.color !== 'wild');
+    const weight = (color: string) => left.filter(c => c.color === color).length;
+    companions.sort((a, b) => weight(a.color) - weight(b.color));
+    const group = trimForLastCard(state, bot, [lead, ...companions]);
     if (group.length > 1) return playDecision(bot, group.map(c => c.id), rand);
   }
   return playDecision(bot, [lead.id], rand);

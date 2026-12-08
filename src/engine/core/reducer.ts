@@ -1,6 +1,6 @@
 import { COLORS, createDeck, shuffle, type RandomFn } from '../cards/deck';
 import {
-  CHALLENGE_PANEL_MS, DEALER_PICK_MS, DEALER_REVEAL_MS, DEFAULT_EXTREME, EVENT_EVERY_LAPS, INTENSITY, TURN_GRACE_MS,
+  CHALLENGE_PANEL_MS, DEALER_PICK_MS, DEALER_REVEAL_MS, DEFAULT_EXTREME, INTENSITY, TURN_GRACE_MS, nextEventGap,
   canPlayCard, failedChallengePenalty, isStackGroup, penaltyOf, rulesOf, turnTimerFor, violatesLastCard, wild4WasIllegal
 } from '../rules/rules';
 import { handPoints, isMatchWon, roundScore } from '../scoring/scoring';
@@ -277,7 +277,7 @@ function dealRound(state: GameState, rand: RandomFn, now: number, startDelayMs: 
   state.pendingAction = null;
   state.lastEvent = first.color === 'wild' ? null : { key: 'evGameStart', color: first.color };
   state.playStartsAt = now + startDelayMs;
-  state.eventCountdown = EVENT_EVERY_LAPS * players.length;
+  state.eventCountdown = nextEventGap(rand, players.length);
   state.quiz = quizDelayMs !== null
     ? { dealerId: players[dealerIndex].id, step: 0, question: makeQuestion(rules.quizDifficulty, rand), deadline: now + quizDelayMs + rules.quizTimerMs }
     : null;
@@ -551,13 +551,24 @@ function playCards(state: GameState, playerId: string, cardIds: readonly string[
       break;
 
     case 'skip': {
-      // k Skips jump k players.
+      const active = activeCount(state);
+      if (active <= 2) {
+        // Two players left: a Skip (or a stack of them) means the same player goes again.
+        state.lastEvent = { key: 'evAgainSkip', actor: player.name, target: next.name, count: k };
+        effects.push({ kind: 'skip', targetId: next.id });
+        if (isLast) { finishRound(state, pIdx, effects); break; }
+        state.currentPlayerIndex = pIdx;
+        break;
+      }
+      // k Skips jump k players, but never all the way round back to the player who
+      // played them: at most (players - 2), so the turn always goes to an opponent.
+      const jumps = Math.min(k, active - 2);
       state.lastEvent = { key: 'evSkip', actor: player.name, target: next.name, count: k };
-      for (let i = 1; i <= Math.min(k, activeCount(state) - 1); i++) {
+      for (let i = 1; i <= jumps; i++) {
         effects.push({ kind: 'skip', targetId: state.players[nextIndex(state, pIdx, i)].id });
       }
       if (isLast) { finishRound(state, pIdx, effects); break; }
-      state.currentPlayerIndex = nextIndex(state, pIdx, k + 1);
+      state.currentPlayerIndex = nextIndex(state, pIdx, jumps + 1);
       break;
     }
 
@@ -567,6 +578,7 @@ function playCards(state: GameState, playerId: string, cardIds: readonly string[
       if (isLast) { finishRound(state, pIdx, effects); break; }
       if (activeCount(state) === 2) {
         state.currentPlayerIndex = pIdx; // 2-player: each Reverse acts as Skip
+        state.lastEvent = { key: 'evAgainReverse', actor: player.name, count: k };
       } else {
         if (k % 2 === 1) state.direction = state.direction === 1 ? -1 : 1; // k Reverses flip k times
         state.currentPlayerIndex = nextIndex(state, pIdx, 1);
@@ -1035,7 +1047,8 @@ function applyEvent(state: GameState, event: NusantaraEvent, rand: RandomFn, eff
         if (!nums.length) continue;
         const big = nums.reduce((m, c) => ((c.value ?? 0) > (m.value ?? 0) ? c : m));
         p.hand = p.hand.filter(c => c.id !== big.id);
-        state.discardPile.splice(Math.max(0, state.discardPile.length - 1), 0, big); // under the top card
+        // Sold cards go to the bottom of the discard pile, so the visible top cards stay the real play history.
+        state.discardPile.unshift(big);
       }
       break;
     case 'kemarau': // one full lap: only the active color (rule checked in canPlayCard)
@@ -1044,7 +1057,7 @@ function applyEvent(state: GameState, event: NusantaraEvent, rand: RandomFn, eff
   // Every event stays on the table for one full lap so everyone can see what is going on.
   state.activeEvent = { event, turnsLeft: alive.length, turns: alive.length };
   state.lastNusantara = event;
-  state.eventCountdown = EVENT_EVERY_LAPS * alive.length;
+  state.eventCountdown = nextEventGap(rand, alive.length);
   // Nobody is at fault for holding one card after an event.
   for (const p of state.players) p.unoCalled = p.hand.length === 1;
   state.unoVulnerableId = null;
@@ -1103,7 +1116,7 @@ export function applyAction(prev: GameState, action: GameAction, opts: EngineOpt
   const turnPassed = running() && !next.quiz && !prev.quiz && actingPlayerId(next) !== prevActor;
 
   if (turnPassed && next.config.events && next.phase !== 'round_over') {
-    // A running event lasts one lap; the next one comes every 4 laps (never in a burst).
+    // A running event lasts one lap; the next one comes after a random 3-10 laps (never in a burst).
     if (next.activeEvent) {
       next.activeEvent.turnsLeft -= 1;
       if (next.activeEvent.turnsLeft <= 0) {
